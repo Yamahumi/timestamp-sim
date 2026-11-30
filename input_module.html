@@ -3,6 +3,9 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
+  <meta http-equiv="Pragma" content="no-cache">
+  <meta http-equiv="Expires" content="0">
   <title>タイムスタンプ機構シミュレータ</title>
   <style>
     :root {
@@ -506,6 +509,61 @@
         text-align: center;
       }
     }
+
+    .slot-id-short,
+    .label-short {
+      display: none;
+    }
+
+    /* Compact memory table so all 7 slots stay on screen at 375–390px. Desktop unchanged. */
+    @media (max-width: 640px) {
+      body {
+        padding: 16px 10px;
+      }
+
+      .module-body {
+        padding: 12px 10px 14px;
+      }
+
+      .memory-bank {
+        overflow: hidden;
+      }
+
+      .memory-table th,
+      .memory-table td {
+        padding: 8px 1px;
+        font-size: 10px;
+        letter-spacing: 0;
+        white-space: nowrap;
+      }
+
+      .memory-table .row-label {
+        width: 36px;
+        font-size: 9px;
+        letter-spacing: 0;
+        padding: 8px 2px;
+        text-align: center;
+      }
+
+      .memory-table .slot-id {
+        font-size: 10px;
+        letter-spacing: 0;
+      }
+
+      .memory-table td {
+        font-size: 10px;
+      }
+
+      .slot-id-full,
+      .label-full {
+        display: none;
+      }
+
+      .slot-id-short,
+      .label-short {
+        display: inline;
+      }
+    }
   </style>
 </head>
 <body>
@@ -645,6 +703,7 @@
       memory[0].signalState = inputSignal;
       lastWrittenSlot = 1;
       renderMemory(true);
+      setTime(currentTimeMs + 1);
     }
 
     function clearMemory() {
@@ -685,13 +744,15 @@
       const slotLabel = document.createElement('th');
       slotLabel.scope = 'row';
       slotLabel.className = 'row-label';
-      slotLabel.textContent = 'スロット';
+      slotLabel.setAttribute('aria-label', 'スロット');
+      slotLabel.innerHTML = '<span class="label-full">スロット</span><span class="label-short">スロ</span>';
       slotRow.appendChild(slotLabel);
 
       const stateLabel = document.createElement('th');
       stateLabel.scope = 'row';
       stateLabel.className = 'row-label';
-      stateLabel.textContent = '信号状態';
+      stateLabel.setAttribute('aria-label', '信号状態');
+      stateLabel.innerHTML = '<span class="label-full">信号状態</span><span class="label-short">状態</span>';
       stateRow.appendChild(stateLabel);
 
       memory.forEach((entry) => {
@@ -700,7 +761,8 @@
         head.scope = 'col';
         head.className = 'slot-id' + (isLatest ? ' is-latest' : '');
         head.dataset.slot = String(entry.slot);
-        head.textContent = 'Slot ' + entry.slot;
+        head.setAttribute('aria-label', 'Slot ' + entry.slot);
+        head.innerHTML = '<span class="slot-id-full">Slot ' + entry.slot + '</span><span class="slot-id-short">S' + entry.slot + '</span>';
         slotRow.appendChild(head);
 
         const cell = document.createElement('td');
