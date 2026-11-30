@@ -366,6 +366,15 @@
       box-shadow: inset 0 0 0 1px var(--accent-dim);
     }
 
+    .memory-table td.shift-in {
+      animation: slot-shift 0.22s ease-out;
+    }
+
+    @keyframes slot-shift {
+      from { transform: translateX(-10px); opacity: 0.5; }
+      to { transform: none; opacity: 1; }
+    }
+
     .sample-box {
       align-items: stretch;
       justify-content: center;
@@ -394,19 +403,14 @@
       box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08), 0 2px 0 #151a22;
     }
 
-    .btn-sample:hover:not(:disabled) {
+    .btn-sample:hover {
       background: linear-gradient(180deg, #46546a, #323c4e);
       border-color: var(--accent-dim);
     }
 
-    .btn-sample:active:not(:disabled) {
+    .btn-sample:active {
       transform: translateY(1px);
       box-shadow: inset 0 2px 4px rgba(0, 0, 0, 0.4);
-    }
-
-    .btn-sample:disabled {
-      opacity: 0.45;
-      cursor: not-allowed;
     }
 
     .btn-clear {
@@ -422,17 +426,6 @@
       border-color: var(--bezel-hi);
     }
 
-    .sample-status {
-      font-family: "SF Mono", "Consolas", "Menlo", "Courier New", monospace;
-      font-size: 10px;
-      letter-spacing: 0.04em;
-      color: var(--muted);
-      min-height: 1.4em;
-    }
-
-    .sample-status.full {
-      color: var(--accent);
-    }
 
     @media (max-width: 860px) {
       .module-body {
@@ -506,7 +499,6 @@
       <aside class="panel-card sample-box" aria-label="サンプリング">
         <h3>サンプリング</h3>
         <button type="button" class="btn btn-sample" id="sample-btn">サンプリング</button>
-        <p class="sample-status" id="sample-status">次: Slot 1</p>
         <button type="button" class="btn btn-clear" id="clear-btn">クリア</button>
       </aside>
     </div>
@@ -523,37 +515,29 @@
     }));
 
     let inputSignal = 'OFF';
-    let nextSlotIndex = 0;
     let lastWrittenSlot = null;
 
     function formatValue(value) {
       return value == null || value === '' ? EMPTY : String(value);
     }
 
-    function writeSlot(slotNumber, signalState) {
-      const entry = memory[slotNumber - 1];
-      if (!entry) return false;
-      entry.signalState = signalState;
-      lastWrittenSlot = slotNumber;
-      renderMemory();
-      return true;
-    }
-
+    /** シフトレジスタ: 全スロットを1段右へ送り、現在の入力を Slot 1 へ入れる。Slot 7 の旧値は捨てる。 */
     function sample() {
-      if (nextSlotIndex >= SLOT_COUNT) return;
-      writeSlot(nextSlotIndex + 1, inputSignal);
-      nextSlotIndex += 1;
-      renderControls();
+      var i;
+      for (i = SLOT_COUNT - 1; i >= 1; i--) {
+        memory[i].signalState = memory[i - 1].signalState;
+      }
+      memory[0].signalState = inputSignal;
+      lastWrittenSlot = 1;
+      renderMemory(true);
     }
 
     function clearMemory() {
-      memory.forEach((entry) => {
+      memory.forEach(function (entry) {
         entry.signalState = 'OFF';
       });
-      nextSlotIndex = 0;
       lastWrittenSlot = null;
       renderMemory();
-      renderControls();
     }
 
     function setInputSignal(state) {
@@ -577,7 +561,7 @@
       capOn.classList.toggle('active-on', isOn);
     }
 
-    function renderMemory() {
+    function renderMemory(animateShift) {
       const slotRow = document.getElementById('slot-row');
       const stateRow = document.getElementById('state-row');
       slotRow.innerHTML = '';
@@ -611,22 +595,9 @@
         if (isLatest) cell.classList.add('is-latest');
         if (entry.signalState === 'ON') cell.classList.add('is-on');
         if (entry.signalState === 'OFF') cell.classList.add('is-off');
+        if (animateShift) cell.classList.add('shift-in');
         stateRow.appendChild(cell);
       });
-    }
-
-    function renderControls() {
-      const btn = document.getElementById('sample-btn');
-      const status = document.getElementById('sample-status');
-      const full = nextSlotIndex >= SLOT_COUNT;
-      btn.disabled = full;
-      if (full) {
-        status.textContent = 'メモリ満杯';
-        status.classList.add('full');
-      } else {
-        status.textContent = '次: Slot ' + (nextSlotIndex + 1);
-        status.classList.remove('full');
-      }
     }
 
     function toggleInputSignal() {
@@ -644,7 +615,6 @@
       document.getElementById('clear-btn').addEventListener('click', clearMemory);
       renderInput();
       renderMemory();
-      renderControls();
     }
 
     if (document.readyState === 'loading') {
