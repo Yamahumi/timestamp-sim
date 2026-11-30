@@ -1167,16 +1167,15 @@
       mod.sampleCount += 1;
     }
 
+    /** 各モジュールはコピーした直後にそのデータで状態変化を打刻する（周期末にまとめて打刻しない）。 */
     function runCollection(tickUs) {
       var i;
       for (i = 0; i < inputModules.length; i++) {
         copyToCollection(inputModules[i], tickUs);
+        recordStateChanges(inputModules[i]);
       }
       lastCopiedAtUs = tickUs;
       collectionCount += 1;
-      for (i = 0; i < inputModules.length; i++) {
-        recordStateChanges(inputModules[i]);
-      }
     }
 
     function peekNextEvent() {
