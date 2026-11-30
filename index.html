@@ -473,13 +473,6 @@
       word-break: break-all;
     }
 
-    .clock-sub {
-      margin-top: 8px;
-      font-size: 13px;
-      letter-spacing: 0.06em;
-      color: var(--muted);
-      word-break: keep-all;
-    }
 
     @media (max-width: 860px) {
       .module-body {
@@ -582,7 +575,6 @@
       <div class="clock-panel">
         <div class="clock-label">時刻</div>
         <div class="clock-digital" id="clock-digital">8.000 s</div>
-        <div class="clock-sub" id="clock-sub">8秒 000ミリ秒</div>
       </div>
     </div>
   </section>
@@ -642,7 +634,7 @@
     const EMPTY = '—';
     const SLOT_COUNT = 7;
 
-    /** データ収集モジュールの時刻。1 ms 単位の整数。初期値は 8 秒 0 ミリ秒。時計はまだ走らせない。 */
+    /** データ収集モジュールの時刻。1 ms 単位の整数。初期値は 8000（8.000 s）。 */
     var currentTimeMs = 8000;
 
     function pad3(n) {
@@ -661,17 +653,11 @@
       }
       var seconds = Math.floor(total / 1000);
       var millis = total % 1000;
-      var millisStr = pad3(millis);
-      return {
-        digital: sign + seconds + '.' + millisStr + ' s',
-        japanese: sign + seconds + '秒 ' + millisStr + 'ミリ秒'
-      };
+      return sign + seconds + '.' + pad3(millis) + ' s';
     }
 
     function renderClock() {
-      var parts = formatClock(currentTimeMs);
-      document.getElementById('clock-digital').textContent = parts.digital;
-      document.getElementById('clock-sub').textContent = parts.japanese;
+      document.getElementById('clock-digital').textContent = formatClock(currentTimeMs);
     }
 
     function setTime(ms) {
