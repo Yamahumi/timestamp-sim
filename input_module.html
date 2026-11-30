@@ -916,7 +916,7 @@
       </div>
 
       <aside class="panel-card sample-box" aria-label="自動サンプリング">
-        <h3>自動サンプリング（1秒周期）</h3>
+        <h3>自動サンプリング（2秒周期）</h3>
         <div class="auto-sample-status">
           <span class="sample-pulse" id="sample-pulse" aria-hidden="true"></span>
           <span class="auto-sample-label">稼働中</span>
@@ -1225,7 +1225,7 @@
       renderMemory();
       renderCollection();
       renderChangeLog();
-      setInterval(sample, 1000);
+      setInterval(sample, 2000);
     }
 
     if (document.readyState === 'loading') {
