@@ -511,11 +511,36 @@
       word-break: break-all;
     }
 
+    .clock-frac {
+      margin: 6px 0 0;
+      font-family: "SF Mono", "Consolas", "Menlo", "Courier New", monospace;
+      font-size: 12px;
+      letter-spacing: 0.06em;
+      color: var(--accent);
+      font-variant-numeric: tabular-nums;
+    }
+
+    .clock-meta {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 4px 14px;
+      justify-content: center;
+      margin-top: 10px;
+      font-family: "SF Mono", "Consolas", "Menlo", "Courier New", monospace;
+      font-size: 11px;
+      letter-spacing: 0.04em;
+      color: var(--muted);
+    }
+
     .clock-note {
-      margin: 8px 0 0;
+      margin: 6px 0 0;
       font-size: 10px;
       letter-spacing: 0.04em;
       color: var(--muted);
+    }
+
+    .clock-sample-status {
+      margin-top: 10px;
     }
 
     .collection-memory {
@@ -594,7 +619,7 @@
     }
 
     .collection-table .time-col {
-      width: 92px;
+      width: 114px;
       font-family: "SF Mono", "Consolas", "Menlo", "Courier New", monospace;
       letter-spacing: 0.04em;
       text-align: left;
@@ -701,7 +726,7 @@
     }
 
     .change-log-table .time-col {
-      width: 92px;
+      width: 114px;
       text-align: left;
       padding-left: 10px;
       color: var(--label);
@@ -776,9 +801,10 @@
       }
 
       .change-log-table .time-col {
-        width: 64px;
-        padding-left: 6px;
+        width: 76px;
+        padding-left: 4px;
         padding-right: 2px;
+        font-size: 10px;
       }
 
       .change-log-table .module-col,
@@ -833,7 +859,7 @@
       }
 
       .collection-table .time-col {
-        width: 54px;
+        width: 76px;
         font-size: 10px;
         letter-spacing: 0;
         padding-left: 4px;
@@ -881,13 +907,21 @@
       <div class="clock-panel">
         <div class="clock-label">時刻</div>
         <div class="clock-digital" id="clock-digital">8.000 s</div>
-        <p class="clock-note">入力モジュール1のサンプリングで +1 ms</p>
+        <p class="clock-frac" id="clock-frac">+0.00 ms</p>
+        <div class="clock-meta">
+          <span>周期 5 ms</span>
+          <span class="sample-phase">位相 +0.90 ms</span>
+        </div>
+        <p class="clock-note">1/2000倍速（1 ms = 2 秒）</p>
+        <div class="auto-sample-status clock-sample-status">
+          <span class="sample-pulse" id="collection-pulse" aria-hidden="true"></span>
+          <span class="auto-sample-label">稼働中</span>
+        </div>
       </div>
       <div class="collection-memory">
         <div class="collection-head">
           <h3>収集データメモリ</h3>
           <div class="collection-tools">
-            <span class="collection-meta" id="collection-countdown">次のコピーまで: 1:5回  2:5回  3:5回</span>
             <button type="button" class="btn btn-clear" id="collection-clear-btn">クリア</button>
           </div>
         </div>
@@ -928,12 +962,19 @@
   <script>
     const EMPTY = '—';
     const SLOT_COUNT = 7;
-    const SAMPLE_PERIOD_MS = 2000;
-    const COPY_INTERVAL = 5;
+    const SPEED = 2000;
+    const START_SIM_US = 8000000;
+    const MODULE_PERIOD_US = 1000;
+    const COLLECTION_PERIOD_US = 5000;
+    const COLLECTION_OFFSET_US = 900;
+    const MAX_CATCHUP_SIM_US = 20000;
 
-    /** データ収集モジュールの時刻。1 ms 単位の整数。初期値は 8000（8.000 s）。
-        時刻は入力モジュール1のサンプリング時のみ 1 ms 進む。 */
-    var currentTimeMs = 8000;
+    var currentSimUs = START_SIM_US;
+    var lastSyncedSimUs = START_SIM_US;
+    var realOriginMs = 0;
+    var collectionNextUs = START_SIM_US + COLLECTION_OFFSET_US;
+    var collectionCount = 0;
+    var lastCopiedAtUs = null;
 
     function pad3(n) {
       var s = String(Math.abs(n));
@@ -941,46 +982,70 @@
       return s;
     }
 
-    function formatClock(ms) {
-      var total = Math.floor(Number(ms));
-      if (!isFinite(total)) total = 0;
+    function pad5(n) {
+      var s = String(Math.abs(n));
+      while (s.length < 5) s = '0' + s;
+      return s;
+    }
+
+    /** 1 ms 精度（表示用）。端数は切り捨て。 */
+    function formatClockMs(us) {
+      var totalUs = Math.floor(Number(us));
+      if (!isFinite(totalUs)) totalUs = 0;
       var sign = '';
-      if (total < 0) {
+      if (totalUs < 0) {
         sign = '-';
-        total = Math.abs(total);
+        totalUs = Math.abs(totalUs);
       }
-      var seconds = Math.floor(total / 1000);
-      var millis = total % 1000;
+      var totalMs = Math.floor(totalUs / 1000);
+      var seconds = Math.floor(totalMs / 1000);
+      var millis = totalMs % 1000;
       return sign + seconds + '.' + pad3(millis) + ' s';
     }
 
+    /** 0.01 ms（10 µs）精度。位相の差が見えるよう 秒を小数5桁で出す。 */
+    function formatClockFine(us) {
+      var totalUs = Math.round(Number(us) / 10) * 10;
+      if (!isFinite(totalUs)) totalUs = 0;
+      var sign = '';
+      if (totalUs < 0) {
+        sign = '-';
+        totalUs = Math.abs(totalUs);
+      }
+      var seconds = Math.floor(totalUs / 1000000);
+      var frac = Math.floor((totalUs % 1000000) / 10);
+      return sign + seconds + '.' + pad5(frac) + ' s';
+    }
+
+    function formatFracMs(us) {
+      var totalUs = Math.floor(Number(us));
+      if (!isFinite(totalUs)) totalUs = 0;
+      var sub = ((totalUs % 1000) + 1000) % 1000;
+      return '+' + (sub / 1000).toFixed(2) + ' ms';
+    }
+
+    function formatOffsetLabel(us) {
+      return '位相 +' + (us / 1000).toFixed(2) + ' ms';
+    }
+
     function renderClock() {
-      document.getElementById('clock-digital').textContent = formatClock(currentTimeMs);
-    }
-
-    function setTime(ms) {
-      currentTimeMs = Math.floor(Number(ms));
-      if (!isFinite(currentTimeMs)) currentTimeMs = 0;
-      renderClock();
-    }
-
-    function formatOffsetLabel(ms) {
-      return '位相 +' + (ms / 1000).toFixed(1) + ' s';
+      document.getElementById('clock-digital').textContent = formatClockMs(currentSimUs);
+      document.getElementById('clock-frac').textContent = formatFracMs(currentSimUs);
     }
 
     function createEmptyMemory() {
       var arr = [];
       var i;
       for (i = 0; i < SLOT_COUNT; i++) {
-        arr.push({ slot: i + 1, signalState: 'OFF' });
+        arr.push({ slot: i + 1, signalState: 'OFF', sampleTimeUs: null });
       }
       return arr;
     }
 
     var inputModules = [
-      { id: 1, offsetMs: 0, title: '入力モジュール1', tag: 'INPUT MODULE 1' },
-      { id: 2, offsetMs: 700, title: '入力モジュール2', tag: 'INPUT MODULE 2' },
-      { id: 3, offsetMs: 1300, title: '入力モジュール3', tag: 'INPUT MODULE 3' }
+      { id: 1, offsetUs: 0, title: '入力モジュール1', tag: 'INPUT MODULE 1' },
+      { id: 2, offsetUs: 350, title: '入力モジュール2', tag: 'INPUT MODULE 2' },
+      { id: 3, offsetUs: 700, title: '入力モジュール3', tag: 'INPUT MODULE 3' }
     ];
 
     inputModules.forEach(function (mod) {
@@ -988,6 +1053,7 @@
       mod.inputSignal = 'OFF';
       mod.lastWrittenSlot = null;
       mod.sampleCount = 0;
+      mod.nextUs = START_SIM_US + mod.offsetUs;
     });
 
     function el(mod, base) {
@@ -997,9 +1063,6 @@
     function formatValue(value) {
       return value == null || value === '' ? EMPTY : String(value);
     }
-
-    var collectionRecords = [];
-    var lastCopiedModuleId = null;
 
     function moduleLabel(id) {
       return 'モジュール' + id;
@@ -1011,23 +1074,14 @@
       return '<span class="module-id-full">' + full + '</span><span class="module-id-short">' + short + '</span>';
     }
 
-    function samplesUntilCopy(mod) {
-      var rem = mod.sampleCount % COPY_INTERVAL;
-      return rem === 0 ? COPY_INTERVAL : (COPY_INTERVAL - rem);
-    }
+    var collectionRecords = [];
 
-    function formatCountdown() {
-      return '次のコピーまで: ' + inputModules.map(function (mod) {
-        return mod.id + ':' + samplesUntilCopy(mod) + '回';
-      }).join('  ');
-    }
-
-    function copyToCollection(mod) {
+    function copyToCollection(mod, tickUs) {
       var rec = {
         moduleId: mod.id,
         moduleLabel: moduleLabel(mod.id),
-        time: formatClock(currentTimeMs),
-        timeMs: currentTimeMs,
+        time: formatClockFine(tickUs),
+        timeUs: tickUs,
         slots: mod.memory.map(function (entry) { return entry.signalState; })
       };
       var i;
@@ -1043,18 +1097,15 @@
         collectionRecords.push(rec);
         collectionRecords.sort(function (a, b) { return a.moduleId - b.moduleId; });
       }
-      lastCopiedModuleId = mod.id;
     }
 
     function clearCollection() {
       collectionRecords = [];
-      lastCopiedModuleId = null;
+      lastCopiedAtUs = null;
       renderCollection();
     }
 
     function renderCollection() {
-      document.getElementById('collection-countdown').textContent = formatCountdown();
-
       var headRow = document.getElementById('collection-head-row');
       var body = document.getElementById('collection-body');
       headRow.innerHTML = '';
@@ -1069,7 +1120,7 @@
       var timeTh = document.createElement('th');
       timeTh.className = 'time-col';
       timeTh.scope = 'col';
-      timeTh.textContent = '時刻';
+      timeTh.innerHTML = '<span class="label-full">コピー時刻</span><span class="label-short">時刻</span>';
       headRow.appendChild(timeTh);
 
       var s;
@@ -1084,7 +1135,7 @@
 
       collectionRecords.forEach(function (rec) {
         var tr = document.createElement('tr');
-        if (rec.moduleId === lastCopiedModuleId) tr.className = 'is-newest';
+        if (lastCopiedAtUs != null && rec.timeUs === lastCopiedAtUs) tr.className = 'is-newest';
         var modTd = document.createElement('td');
         modTd.className = 'module-col';
         modTd.innerHTML = moduleLabelHtml(rec.moduleId);
@@ -1104,44 +1155,98 @@
       });
     }
 
-    /** 指定モジュールのスロットを1段シフトし、現在の入力を Slot 1 へ入れる。
-        時刻の +1 ms は入力モジュール1のサンプリング時のみ。
-        各モジュールは自身の5回目ごとに収集データメモリへコピーし、状態変化を記録する。 */
-    function sampleModule(mod) {
+    function sampleModule(mod, timeUs) {
       var i;
       for (i = SLOT_COUNT - 1; i >= 1; i--) {
         mod.memory[i].signalState = mod.memory[i - 1].signalState;
+        mod.memory[i].sampleTimeUs = mod.memory[i - 1].sampleTimeUs;
       }
       mod.memory[0].signalState = mod.inputSignal;
+      mod.memory[0].sampleTimeUs = timeUs;
       mod.lastWrittenSlot = 1;
-      renderMemory(mod, true);
-      pulseSampleIndicator(mod);
       mod.sampleCount += 1;
-
-      if (mod.id === 1) {
-        setTime(currentTimeMs + 1);
-      }
-      if (mod.sampleCount % COPY_INTERVAL === 0) {
-        copyToCollection(mod);
-        recordStateChanges(mod);
-      }
-      renderCollection();
     }
 
-    function scheduleSampling(mod) {
-      function tick() {
-        sampleModule(mod);
-        setTimeout(tick, SAMPLE_PERIOD_MS);
+    function runCollection(tickUs) {
+      var i;
+      for (i = 0; i < inputModules.length; i++) {
+        copyToCollection(inputModules[i], tickUs);
       }
-      if (mod.offsetMs <= 0) {
-        tick();
-      } else {
-        setTimeout(tick, mod.offsetMs);
+      lastCopiedAtUs = tickUs;
+      collectionCount += 1;
+      for (i = 0; i < inputModules.length; i++) {
+        recordStateChanges(inputModules[i]);
       }
     }
 
-    function pulseSampleIndicator(mod) {
-      var node = el(mod, 'sample-pulse');
+    function peekNextEvent() {
+      var best = null;
+      var i;
+      for (i = 0; i < inputModules.length; i++) {
+        var mod = inputModules[i];
+        if (best === null || mod.nextUs < best.timeUs) {
+          best = { type: 'module', mod: mod, timeUs: mod.nextUs };
+        }
+      }
+      if (best === null || collectionNextUs < best.timeUs) {
+        best = { type: 'collection', timeUs: collectionNextUs };
+      }
+      return best;
+    }
+
+    function drainEvents(upToUs) {
+      var sampled = { 1: false, 2: false, 3: false };
+      var collected = false;
+      var guard = 0;
+      while (guard++ < 20000) {
+        var ev = peekNextEvent();
+        if (!ev || ev.timeUs > upToUs) break;
+        if (ev.type === 'module') {
+          sampleModule(ev.mod, ev.timeUs);
+          ev.mod.nextUs += MODULE_PERIOD_US;
+          sampled[ev.mod.id] = true;
+        } else {
+          runCollection(ev.timeUs);
+          collectionNextUs += COLLECTION_PERIOD_US;
+          collected = true;
+        }
+      }
+      inputModules.forEach(function (mod) {
+        if (sampled[mod.id]) {
+          renderMemory(mod, true);
+          pulseSampleIndicator(el(mod, 'sample-pulse'));
+        }
+      });
+      if (collected) {
+        renderCollection();
+        renderChangeLog();
+        pulseSampleIndicator(document.getElementById('collection-pulse'));
+      }
+      return guard - 1;
+    }
+
+    function computeSimUs() {
+      var elapsed = performance.now() - realOriginMs;
+      if (!isFinite(elapsed) || elapsed < 0) elapsed = 0;
+      var uncapped = START_SIM_US + Math.floor(elapsed * 1000 / SPEED);
+      var maxUs = lastSyncedSimUs + MAX_CATCHUP_SIM_US;
+      if (uncapped > maxUs) {
+        var dropUs = uncapped - maxUs;
+        realOriginMs += dropUs * SPEED / 1000;
+        return maxUs;
+      }
+      return uncapped;
+    }
+
+    function syncSim() {
+      var simUs = computeSimUs();
+      drainEvents(simUs);
+      lastSyncedSimUs = simUs;
+      currentSimUs = simUs;
+      renderClock();
+    }
+
+    function pulseSampleIndicator(node) {
       if (!node) return;
       node.classList.remove('flash');
       void node.offsetWidth;
@@ -1154,6 +1259,7 @@
     function clearMemory(mod) {
       mod.memory.forEach(function (entry) {
         entry.signalState = 'OFF';
+        entry.sampleTimeUs = null;
       });
       mod.lastWrittenSlot = null;
       renderMemory(mod);
@@ -1231,7 +1337,7 @@
       var i;
       for (i = 0; i < changeRecords.length; i++) {
         if (changeRecords[i].moduleId === rec.moduleId &&
-            changeRecords[i].timeMs === rec.timeMs &&
+            changeRecords[i].timeUs === rec.timeUs &&
             changeRecords[i].direction === rec.direction) {
           return true;
         }
@@ -1239,8 +1345,8 @@
       return false;
     }
 
-    /** Slot 1 が最新。指定モジュールの Slot 1〜5 を見て隣接スロットの差を記録する。
-        変化時刻は現在の収集時刻 − k。重複判定はモジュールごと（時刻+変化方向）。 */
+    /** Slot 1 が最新。Slot k と Slot k+1（k=1..4）を比較し、
+        変化時刻は新しい状態を初めて見た Slot k のサンプリング時刻。 */
     function recordStateChanges(mod) {
       var memory = mod.memory;
       var found = [];
@@ -1249,12 +1355,13 @@
         var newer = memory[k - 1].signalState;
         var older = memory[k].signalState;
         if (newer !== older) {
-          var timeMs = currentTimeMs - k;
+          var timeUs = memory[k - 1].sampleTimeUs;
+          if (timeUs == null) continue;
           found.push({
             moduleId: mod.id,
             moduleLabel: moduleLabel(mod.id),
-            timeMs: timeMs,
-            time: formatClock(timeMs),
+            timeUs: timeUs,
+            time: formatClockFine(timeUs),
             direction: older + '→' + newer
           });
         }
@@ -1266,7 +1373,6 @@
           changeRecords.unshift(found[i]);
         }
       }
-      renderChangeLog();
     }
 
     function clearChangeLog() {
@@ -1337,8 +1443,8 @@
             '</div>' +
           '</div>' +
           '<aside class="panel-card sample-box" aria-label="自動サンプリング">' +
-            '<h3>自動サンプリング（2秒周期）</h3>' +
-            '<p class="sample-phase">' + formatOffsetLabel(mod.offsetMs) + '</p>' +
+            '<h3>自動サンプリング</h3>' +
+            '<p class="sample-phase">周期 1 ms　' + formatOffsetLabel(mod.offsetUs) + '</p>' +
             '<div class="auto-sample-status">' +
               '<span class="sample-pulse" id="sample-pulse-' + id + '" aria-hidden="true"></span>' +
               '<span class="auto-sample-label">稼働中</span>' +
@@ -1366,10 +1472,21 @@
 
       document.getElementById('collection-clear-btn').addEventListener('click', clearCollection);
       document.getElementById('change-log-clear-btn').addEventListener('click', clearChangeLog);
-      renderClock();
       renderCollection();
       renderChangeLog();
-      inputModules.forEach(scheduleSampling);
+
+      realOriginMs = performance.now();
+      lastSyncedSimUs = START_SIM_US;
+      currentSimUs = START_SIM_US;
+      drainEvents(START_SIM_US);
+      lastSyncedSimUs = START_SIM_US;
+      currentSimUs = START_SIM_US;
+      renderClock();
+      requestAnimationFrame(function loop() {
+        syncSim();
+        requestAnimationFrame(loop);
+      });
+      setInterval(syncSim, 50);
     }
 
     if (document.readyState === 'loading') {
