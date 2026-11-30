@@ -911,6 +911,7 @@
         <div class="clock-meta">
           <span>周期 5 ms</span>
           <span class="sample-phase">位相 +0.90 ms</span>
+          <span>コピー間隔 1.6 ms</span>
         </div>
         <p class="clock-note">1/2000倍速（1 ms = 2 秒）</p>
         <div class="auto-sample-status clock-sample-status">
@@ -967,14 +968,15 @@
     const MODULE_PERIOD_US = 1000;
     const COLLECTION_PERIOD_US = 5000;
     const COLLECTION_OFFSET_US = 900;
+    const COPY_STAGGER_US = 1600;
     const MAX_CATCHUP_SIM_US = 20000;
 
     var currentSimUs = START_SIM_US;
     var lastSyncedSimUs = START_SIM_US;
     var realOriginMs = 0;
-    var collectionNextUs = START_SIM_US + COLLECTION_OFFSET_US;
     var collectionCount = 0;
     var lastCopiedAtUs = null;
+    var lastCopiedModuleId = null;
 
     function pad3(n) {
       var s = String(Math.abs(n));
@@ -1053,7 +1055,11 @@
       mod.inputSignal = 'OFF';
       mod.lastWrittenSlot = null;
       mod.sampleCount = 0;
+      mod.copyCount = 0;
       mod.nextUs = START_SIM_US + mod.offsetUs;
+      /* コピー時刻は 0.90 / 2.50 / 4.10 ms。サンプリング位相 0 / 0.35 / 0.70 ms とは一致しない。 */
+      mod.copyOffsetUs = COLLECTION_OFFSET_US + (mod.id - 1) * COPY_STAGGER_US;
+      mod.nextCopyUs = START_SIM_US + mod.copyOffsetUs;
     });
 
     function el(mod, base) {
@@ -1102,6 +1108,7 @@
     function clearCollection() {
       collectionRecords = [];
       lastCopiedAtUs = null;
+      lastCopiedModuleId = null;
       renderCollection();
     }
 
@@ -1135,7 +1142,7 @@
 
       collectionRecords.forEach(function (rec) {
         var tr = document.createElement('tr');
-        if (lastCopiedAtUs != null && rec.timeUs === lastCopiedAtUs) tr.className = 'is-newest';
+        if (rec.moduleId === lastCopiedModuleId) tr.className = 'is-newest';
         var modTd = document.createElement('td');
         modTd.className = 'module-col';
         modTd.innerHTML = moduleLabelHtml(rec.moduleId);
@@ -1167,28 +1174,40 @@
       mod.sampleCount += 1;
     }
 
-    /** 各モジュールはコピーした直後にそのデータで状態変化を打刻する（周期末にまとめて打刻しない）。 */
-    function runCollection(tickUs) {
-      var i;
-      for (i = 0; i < inputModules.length; i++) {
-        copyToCollection(inputModules[i], tickUs);
-        recordStateChanges(inputModules[i]);
-      }
+    /** 指定モジュールをコピーした直後に、そのスロットで状態変化を打刻する。 */
+    function copyAndStamp(mod, tickUs) {
+      copyToCollection(mod, tickUs);
+      recordStateChanges(mod);
       lastCopiedAtUs = tickUs;
+      lastCopiedModuleId = mod.id;
+      mod.copyCount += 1;
       collectionCount += 1;
     }
 
+    /**
+     * 次の事象。同時刻のときは入力サンプリングをコピーより先に処理する
+     * （その瞬間のサンプルがコピー対象に入る）。コピー同士ならモジュール番号の昇順。
+     * 現行の位相（サンプル 0 / 0.35 / 0.70 ms、コピー 0.90 / 2.50 / 4.10 ms）では同時刻は起きない。
+     */
     function peekNextEvent() {
       var best = null;
       var i;
+      function consider(cand) {
+        if (best === null || cand.timeUs < best.timeUs) {
+          best = cand;
+          return;
+        }
+        if (cand.timeUs !== best.timeUs) return;
+        if (best.type === 'copy' && cand.type === 'module') {
+          best = cand;
+          return;
+        }
+        if (best.type === cand.type && cand.mod.id < best.mod.id) best = cand;
+      }
       for (i = 0; i < inputModules.length; i++) {
         var mod = inputModules[i];
-        if (best === null || mod.nextUs < best.timeUs) {
-          best = { type: 'module', mod: mod, timeUs: mod.nextUs };
-        }
-      }
-      if (best === null || collectionNextUs < best.timeUs) {
-        best = { type: 'collection', timeUs: collectionNextUs };
+        consider({ type: 'module', mod: mod, timeUs: mod.nextUs });
+        consider({ type: 'copy', mod: mod, timeUs: mod.nextCopyUs });
       }
       return best;
     }
@@ -1205,8 +1224,8 @@
           ev.mod.nextUs += MODULE_PERIOD_US;
           sampled[ev.mod.id] = true;
         } else {
-          runCollection(ev.timeUs);
-          collectionNextUs += COLLECTION_PERIOD_US;
+          copyAndStamp(ev.mod, ev.timeUs);
+          ev.mod.nextCopyUs += COLLECTION_PERIOD_US;
           collected = true;
         }
       }
