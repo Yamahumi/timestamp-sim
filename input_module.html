@@ -440,6 +440,9 @@
 
 
     .clock-body {
+      display: flex;
+      flex-direction: column;
+      gap: 16px;
       padding: 18px 22px 22px;
       background: var(--panel-inner);
     }
@@ -471,6 +474,124 @@
       line-height: 1.15;
       text-shadow: 0 0 14px rgba(212, 160, 23, 0.35);
       word-break: break-all;
+    }
+
+    .collection-memory {
+      min-width: 0;
+    }
+
+    .collection-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      flex-wrap: wrap;
+      gap: 8px 10px;
+      margin-bottom: 10px;
+    }
+
+    .collection-head h3 {
+      font-size: 12px;
+      font-weight: 600;
+      letter-spacing: 0.1em;
+      color: var(--label);
+      margin: 0;
+    }
+
+    .collection-tools {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      margin-left: auto;
+    }
+
+    .collection-meta {
+      font-family: "SF Mono", "Consolas", "Menlo", "Courier New", monospace;
+      font-size: 11px;
+      letter-spacing: 0.04em;
+      color: var(--muted);
+      white-space: nowrap;
+    }
+
+    .collection-bank {
+      border: 1px solid var(--bezel);
+      border-radius: 4px;
+      background: var(--slot);
+      overflow-x: hidden;
+      overflow-y: auto;
+      max-height: 220px;
+    }
+
+    .collection-table {
+      width: 100%;
+      border-collapse: collapse;
+      table-layout: fixed;
+    }
+
+    .collection-table th,
+    .collection-table td {
+      border-right: 1px solid var(--slot-border);
+      padding: 10px 6px;
+      text-align: center;
+      font-size: 13px;
+    }
+
+    .collection-table th:last-child,
+    .collection-table td:last-child {
+      border-right: none;
+    }
+
+    .collection-table thead th {
+      background: #1e2530;
+      color: var(--muted);
+      font-size: 11px;
+      font-weight: 600;
+      letter-spacing: 0.04em;
+      position: sticky;
+      top: 0;
+      z-index: 1;
+    }
+
+    .collection-table .time-col {
+      width: 92px;
+      font-family: "SF Mono", "Consolas", "Menlo", "Courier New", monospace;
+      letter-spacing: 0.04em;
+      text-align: left;
+      padding-left: 10px;
+      color: var(--label);
+      white-space: nowrap;
+    }
+
+    .collection-table thead .slot-id {
+      font-family: "SF Mono", "Consolas", "Menlo", "Courier New", monospace;
+      font-weight: 700;
+      letter-spacing: 0.04em;
+      color: var(--accent);
+      font-size: 12px;
+    }
+
+    .collection-table tbody td {
+      font-family: "SF Mono", "Consolas", "Menlo", "Courier New", monospace;
+      color: var(--empty);
+      letter-spacing: 0.04em;
+      border-top: 1px solid var(--slot-border);
+    }
+
+    .collection-table td.is-on {
+      color: var(--on);
+      font-weight: 700;
+    }
+
+    .collection-table td.is-off {
+      color: #9aa3b0;
+      font-weight: 700;
+    }
+
+    .collection-table tr.is-newest td {
+      background: rgba(212, 160, 23, 0.16);
+    }
+
+    .collection-table tr.is-newest td:first-child {
+      box-shadow: inset 3px 0 0 var(--accent);
     }
 
 
@@ -547,6 +668,37 @@
         font-size: 10px;
       }
 
+      .collection-bank {
+        max-height: 180px;
+        overflow-x: hidden;
+        overflow-y: auto;
+      }
+
+      .collection-table th,
+      .collection-table td {
+        padding: 8px 1px;
+        font-size: 10px;
+        letter-spacing: 0;
+        white-space: nowrap;
+      }
+
+      .collection-table .time-col {
+        width: 58px;
+        font-size: 10px;
+        letter-spacing: 0;
+        padding-left: 4px;
+        padding-right: 2px;
+      }
+
+      .collection-table thead .slot-id {
+        font-size: 10px;
+        letter-spacing: 0;
+      }
+
+      .collection-meta {
+        font-size: 10px;
+      }
+
       .slot-id-full,
       .label-full {
         display: none;
@@ -575,6 +727,23 @@
       <div class="clock-panel">
         <div class="clock-label">時刻</div>
         <div class="clock-digital" id="clock-digital">8.000 s</div>
+      </div>
+      <div class="collection-memory">
+        <div class="collection-head">
+          <h3>収集データメモリ</h3>
+          <div class="collection-tools">
+            <span class="collection-meta" id="collection-countdown">次のコピーまで: 5回</span>
+            <button type="button" class="btn btn-clear" id="collection-clear-btn">クリア</button>
+          </div>
+        </div>
+        <div class="collection-bank">
+          <table class="collection-table" id="collection-table" aria-label="収集データメモリ">
+            <thead>
+              <tr id="collection-head-row"></tr>
+            </thead>
+            <tbody id="collection-body"></tbody>
+          </table>
+        </div>
       </div>
     </div>
   </section>
@@ -680,7 +849,73 @@
       return value == null || value === '' ? EMPTY : String(value);
     }
 
-    /** シフトレジスタ: 全スロットを1段右へ送り、現在の入力を Slot 1 へ入れる。Slot 7 の旧値は捨てる。 */
+    var COPY_INTERVAL = 5;
+    var sampleCount = 0;
+    var collectionRecords = [];
+
+    function samplesUntilCopy() {
+      var rem = sampleCount % COPY_INTERVAL;
+      return rem === 0 ? COPY_INTERVAL : (COPY_INTERVAL - rem);
+    }
+
+    function copyToCollection() {
+      collectionRecords.unshift({
+        time: formatClock(currentTimeMs),
+        timeMs: currentTimeMs,
+        slots: memory.map(function (entry) { return entry.signalState; })
+      });
+    }
+
+    function clearCollection() {
+      collectionRecords = [];
+      renderCollection();
+    }
+
+    function renderCollection() {
+      document.getElementById('collection-countdown').textContent =
+        '次のコピーまで: ' + samplesUntilCopy() + '回';
+
+      var headRow = document.getElementById('collection-head-row');
+      var body = document.getElementById('collection-body');
+      headRow.innerHTML = '';
+      body.innerHTML = '';
+
+      var timeTh = document.createElement('th');
+      timeTh.className = 'time-col';
+      timeTh.scope = 'col';
+      timeTh.textContent = '時刻';
+      headRow.appendChild(timeTh);
+
+      var s;
+      for (s = 1; s <= SLOT_COUNT; s++) {
+        var th = document.createElement('th');
+        th.className = 'slot-id';
+        th.scope = 'col';
+        th.setAttribute('aria-label', 'Slot ' + s);
+        th.innerHTML = '<span class="slot-id-full">Slot ' + s + '</span><span class="slot-id-short">S' + s + '</span>';
+        headRow.appendChild(th);
+      }
+
+      collectionRecords.forEach(function (rec, idx) {
+        var tr = document.createElement('tr');
+        if (idx === 0) tr.className = 'is-newest';
+        var timeTd = document.createElement('td');
+        timeTd.className = 'time-col';
+        timeTd.textContent = rec.time;
+        tr.appendChild(timeTd);
+        rec.slots.forEach(function (state) {
+          var td = document.createElement('td');
+          td.textContent = formatValue(state);
+          if (state === 'ON') td.classList.add('is-on');
+          if (state === 'OFF') td.classList.add('is-off');
+          tr.appendChild(td);
+        });
+        body.appendChild(tr);
+      });
+    }
+
+    /** シフトレジスタ: 全スロットを1段右へ送り、現在の入力を Slot 1 へ入れる。Slot 7 の旧値は捨てる。
+        その後に時刻を 1 ms 進め、5 回ごとに収集データメモリへスナップショットを残す。 */
     function sample() {
       var i;
       for (i = SLOT_COUNT - 1; i >= 1; i--) {
@@ -690,6 +925,11 @@
       lastWrittenSlot = 1;
       renderMemory(true);
       setTime(currentTimeMs + 1);
+      sampleCount += 1;
+      if (sampleCount % COPY_INTERVAL === 0) {
+        copyToCollection();
+      }
+      renderCollection();
     }
 
     function clearMemory() {
@@ -776,9 +1016,11 @@
 
       document.getElementById('sample-btn').addEventListener('click', sample);
       document.getElementById('clear-btn').addEventListener('click', clearMemory);
+      document.getElementById('collection-clear-btn').addEventListener('click', clearCollection);
       renderClock();
       renderInput();
       renderMemory();
+      renderCollection();
     }
 
     if (document.readyState === 'loading') {
