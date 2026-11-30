@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>タイムスタンプ機構シミュレータ — 入力モジュール</title>
+  <title>タイムスタンプ機構シミュレータ</title>
   <style>
     :root {
       --bg: #10141a;
@@ -56,8 +56,15 @@
       color: var(--muted);
     }
 
-    .module {
+    .modules {
       width: min(1120px, 100%);
+      display: flex;
+      flex-direction: column;
+      gap: 16px;
+    }
+
+    .module {
+      width: 100%;
       background: var(--panel);
       border: 1px solid var(--bezel);
       border-radius: 6px;
@@ -74,6 +81,8 @@
       display: flex;
       align-items: center;
       justify-content: space-between;
+      flex-wrap: wrap;
+      gap: 8px 12px;
       padding: 16px 22px 14px;
       border-bottom: 1px solid var(--bezel);
       background: linear-gradient(180deg, #222936 0%, var(--panel) 100%);
@@ -427,9 +436,59 @@
     }
 
 
+    .clock-body {
+      padding: 18px 22px 22px;
+      background: var(--panel-inner);
+    }
+
+    .clock-panel {
+      border: 1px solid var(--bezel);
+      border-radius: 4px;
+      background: #0c1016;
+      padding: 16px 18px 18px;
+      text-align: center;
+      box-shadow: inset 0 2px 8px rgba(0, 0, 0, 0.45);
+    }
+
+    .clock-label {
+      font-size: 12px;
+      font-weight: 600;
+      letter-spacing: 0.12em;
+      color: var(--label);
+      margin-bottom: 8px;
+    }
+
+    .clock-digital {
+      font-family: "SF Mono", "Consolas", "Menlo", "Courier New", monospace;
+      font-size: clamp(28px, 8vw, 56px);
+      font-weight: 700;
+      letter-spacing: 0.08em;
+      color: #f0c44a;
+      font-variant-numeric: tabular-nums;
+      line-height: 1.15;
+      text-shadow: 0 0 14px rgba(212, 160, 23, 0.35);
+      word-break: break-all;
+    }
+
+    .clock-sub {
+      margin-top: 8px;
+      font-size: 13px;
+      letter-spacing: 0.06em;
+      color: var(--muted);
+      word-break: keep-all;
+    }
+
     @media (max-width: 860px) {
       .module-body {
         grid-template-columns: 1fr;
+      }
+
+      .module-header {
+        padding: 14px 16px 12px;
+      }
+
+      .clock-body {
+        padding: 14px 16px 16px;
       }
 
       .signal-box,
@@ -454,7 +513,23 @@
     <h1>制御装置　タイムスタンプ機構シミュレータ</h1>
   </header>
 
-  <section class="module" aria-label="入力モジュール">
+  <div class="modules">
+  <section class="module" id="collection-module" aria-label="データ収集モジュール">
+    <div class="module-bezel" aria-hidden="true"></div>
+    <header class="module-header">
+      <h2>データ収集モジュール</h2>
+      <span class="module-tag">DATA COLLECTION MODULE</span>
+    </header>
+    <div class="clock-body">
+      <div class="clock-panel">
+        <div class="clock-label">時刻</div>
+        <div class="clock-digital" id="clock-digital">8.000 s</div>
+        <div class="clock-sub" id="clock-sub">8秒 000ミリ秒</div>
+      </div>
+    </div>
+  </section>
+
+  <section class="module" id="input-module" aria-label="入力モジュール">
     <div class="module-bezel" aria-hidden="true"></div>
     <header class="module-header">
       <h2>入力モジュール</h2>
@@ -503,10 +578,50 @@
       </aside>
     </div>
   </section>
+  </div>
 
   <script>
     const EMPTY = '—';
     const SLOT_COUNT = 7;
+
+    /** データ収集モジュールの時刻。1 ms 単位の整数。初期値は 8 秒 0 ミリ秒。時計はまだ走らせない。 */
+    var currentTimeMs = 8000;
+
+    function pad3(n) {
+      var s = String(Math.abs(n));
+      while (s.length < 3) s = '0' + s;
+      return s;
+    }
+
+    function formatClock(ms) {
+      var total = Math.floor(Number(ms));
+      if (!isFinite(total)) total = 0;
+      var sign = '';
+      if (total < 0) {
+        sign = '-';
+        total = Math.abs(total);
+      }
+      var seconds = Math.floor(total / 1000);
+      var millis = total % 1000;
+      var millisStr = pad3(millis);
+      return {
+        digital: sign + seconds + '.' + millisStr + ' s',
+        japanese: sign + seconds + '秒 ' + millisStr + 'ミリ秒'
+      };
+    }
+
+    function renderClock() {
+      var parts = formatClock(currentTimeMs);
+      document.getElementById('clock-digital').textContent = parts.digital;
+      document.getElementById('clock-sub').textContent = parts.japanese;
+    }
+
+    function setTime(ms) {
+      currentTimeMs = Math.floor(Number(ms));
+      if (!isFinite(currentTimeMs)) currentTimeMs = 0;
+      renderClock();
+    }
+
 
     /** 入力モジュールのメモリ。signalState は 'ON' | 'OFF'。初期値はすべて OFF。 */
     const memory = Array.from({ length: SLOT_COUNT }, (_, i) => ({
@@ -613,6 +728,7 @@
 
       document.getElementById('sample-btn').addEventListener('click', sample);
       document.getElementById('clear-btn').addEventListener('click', clearMemory);
+      renderClock();
       renderInput();
       renderMemory();
     }
