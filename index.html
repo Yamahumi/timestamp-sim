@@ -603,6 +603,16 @@
       white-space: nowrap;
     }
 
+    .collection-table .module-col,
+    .change-log-table .module-col {
+      width: 88px;
+      font-family: "SF Mono", "Consolas", "Menlo", "Courier New", monospace;
+      letter-spacing: 0.04em;
+      color: var(--label);
+      white-space: nowrap;
+      text-align: center;
+    }
+
     .collection-table thead .slot-id {
       font-family: "SF Mono", "Consolas", "Menlo", "Courier New", monospace;
       font-weight: 700;
@@ -742,7 +752,8 @@
     }
 
     .slot-id-short,
-    .label-short {
+    .label-short,
+    .module-id-short {
       display: none;
     }
 
@@ -765,8 +776,17 @@
       }
 
       .change-log-table .time-col {
-        width: 72px;
-        padding-left: 8px;
+        width: 64px;
+        padding-left: 6px;
+        padding-right: 2px;
+      }
+
+      .change-log-table .module-col,
+      .collection-table .module-col {
+        width: 28px;
+        padding: 8px 2px;
+        font-size: 10px;
+        letter-spacing: 0;
       }
 
       .memory-bank {
@@ -813,7 +833,7 @@
       }
 
       .collection-table .time-col {
-        width: 58px;
+        width: 54px;
         font-size: 10px;
         letter-spacing: 0;
         padding-left: 4px;
@@ -827,15 +847,18 @@
 
       .collection-meta {
         font-size: 10px;
+        white-space: normal;
       }
 
       .slot-id-full,
-      .label-full {
+      .label-full,
+      .module-id-full {
         display: none;
       }
 
       .slot-id-short,
-      .label-short {
+      .label-short,
+      .module-id-short {
         display: inline;
       }
     }
@@ -864,7 +887,7 @@
         <div class="collection-head">
           <h3>収集データメモリ</h3>
           <div class="collection-tools">
-            <span class="collection-meta" id="collection-countdown">次のコピーまで: 5回</span>
+            <span class="collection-meta" id="collection-countdown">次のコピーまで: 1:5回  2:5回  3:5回</span>
             <button type="button" class="btn btn-clear" id="collection-clear-btn">クリア</button>
           </div>
         </div>
@@ -887,6 +910,7 @@
             <thead>
               <tr>
                 <th class="time-col" scope="col">変化時刻</th>
+                <th class="module-col" scope="col"><span class="module-id-full">モジュール</span><span class="module-id-short">M</span></th>
                 <th class="dir-col" scope="col">変化</th>
               </tr>
             </thead>
@@ -975,33 +999,72 @@
     }
 
     var collectionRecords = [];
+    var lastCopiedModuleId = null;
 
-    function samplesUntilCopy() {
-      var rem = inputModules[0].sampleCount % COPY_INTERVAL;
+    function moduleLabel(id) {
+      return 'モジュール' + id;
+    }
+
+    function moduleLabelHtml(idOrTitle) {
+      var full = (typeof idOrTitle === 'number') ? moduleLabel(idOrTitle) : String(idOrTitle);
+      var short = (typeof idOrTitle === 'number') ? ('M' + idOrTitle) : 'M';
+      return '<span class="module-id-full">' + full + '</span><span class="module-id-short">' + short + '</span>';
+    }
+
+    function samplesUntilCopy(mod) {
+      var rem = mod.sampleCount % COPY_INTERVAL;
       return rem === 0 ? COPY_INTERVAL : (COPY_INTERVAL - rem);
     }
 
-    function copyToCollection() {
-      collectionRecords.unshift({
+    function formatCountdown() {
+      return '次のコピーまで: ' + inputModules.map(function (mod) {
+        return mod.id + ':' + samplesUntilCopy(mod) + '回';
+      }).join('  ');
+    }
+
+    function copyToCollection(mod) {
+      var rec = {
+        moduleId: mod.id,
+        moduleLabel: moduleLabel(mod.id),
         time: formatClock(currentTimeMs),
         timeMs: currentTimeMs,
-        slots: inputModules[0].memory.map(function (entry) { return entry.signalState; })
-      });
+        slots: mod.memory.map(function (entry) { return entry.signalState; })
+      };
+      var i;
+      var replaced = false;
+      for (i = 0; i < collectionRecords.length; i++) {
+        if (collectionRecords[i].moduleId === mod.id) {
+          collectionRecords[i] = rec;
+          replaced = true;
+          break;
+        }
+      }
+      if (!replaced) {
+        collectionRecords.push(rec);
+        collectionRecords.sort(function (a, b) { return a.moduleId - b.moduleId; });
+      }
+      lastCopiedModuleId = mod.id;
     }
 
     function clearCollection() {
       collectionRecords = [];
+      lastCopiedModuleId = null;
       renderCollection();
     }
 
     function renderCollection() {
-      document.getElementById('collection-countdown').textContent =
-        '次のコピーまで: ' + samplesUntilCopy() + '回';
+      document.getElementById('collection-countdown').textContent = formatCountdown();
 
       var headRow = document.getElementById('collection-head-row');
       var body = document.getElementById('collection-body');
       headRow.innerHTML = '';
       body.innerHTML = '';
+
+      var modTh = document.createElement('th');
+      modTh.className = 'module-col';
+      modTh.scope = 'col';
+      modTh.innerHTML = moduleLabelHtml('モジュール');
+      headRow.appendChild(modTh);
 
       var timeTh = document.createElement('th');
       timeTh.className = 'time-col';
@@ -1019,9 +1082,13 @@
         headRow.appendChild(th);
       }
 
-      collectionRecords.forEach(function (rec, idx) {
+      collectionRecords.forEach(function (rec) {
         var tr = document.createElement('tr');
-        if (idx === 0) tr.className = 'is-newest';
+        if (rec.moduleId === lastCopiedModuleId) tr.className = 'is-newest';
+        var modTd = document.createElement('td');
+        modTd.className = 'module-col';
+        modTd.innerHTML = moduleLabelHtml(rec.moduleId);
+        tr.appendChild(modTd);
         var timeTd = document.createElement('td');
         timeTd.className = 'time-col';
         timeTd.textContent = rec.time;
@@ -1038,7 +1105,8 @@
     }
 
     /** 指定モジュールのスロットを1段シフトし、現在の入力を Slot 1 へ入れる。
-        時刻の +1 ms、5回ごとのコピーと状態変化記録は入力モジュール1のみ。 */
+        時刻の +1 ms は入力モジュール1のサンプリング時のみ。
+        各モジュールは自身の5回目ごとに収集データメモリへコピーし、状態変化を記録する。 */
     function sampleModule(mod) {
       var i;
       for (i = SLOT_COUNT - 1; i >= 1; i--) {
@@ -1052,12 +1120,12 @@
 
       if (mod.id === 1) {
         setTime(currentTimeMs + 1);
-        if (mod.sampleCount % COPY_INTERVAL === 0) {
-          copyToCollection();
-          recordStateChanges();
-        }
-        renderCollection();
       }
+      if (mod.sampleCount % COPY_INTERVAL === 0) {
+        copyToCollection(mod);
+        recordStateChanges(mod);
+      }
+      renderCollection();
     }
 
     function scheduleSampling(mod) {
@@ -1162,16 +1230,19 @@
     function isDuplicateChange(rec) {
       var i;
       for (i = 0; i < changeRecords.length; i++) {
-        if (changeRecords[i].timeMs === rec.timeMs && changeRecords[i].direction === rec.direction) {
+        if (changeRecords[i].moduleId === rec.moduleId &&
+            changeRecords[i].timeMs === rec.timeMs &&
+            changeRecords[i].direction === rec.direction) {
           return true;
         }
       }
       return false;
     }
 
-    /** Slot 1 が最新。入力モジュール1の Slot 1〜5 を見て隣接スロットの差を記録する。 */
-    function recordStateChanges() {
-      var memory = inputModules[0].memory;
+    /** Slot 1 が最新。指定モジュールの Slot 1〜5 を見て隣接スロットの差を記録する。
+        変化時刻は現在の収集時刻 − k。重複判定はモジュールごと（時刻+変化方向）。 */
+    function recordStateChanges(mod) {
+      var memory = mod.memory;
       var found = [];
       var k;
       for (k = 1; k <= 4; k++) {
@@ -1180,6 +1251,8 @@
         if (newer !== older) {
           var timeMs = currentTimeMs - k;
           found.push({
+            moduleId: mod.id,
+            moduleLabel: moduleLabel(mod.id),
             timeMs: timeMs,
             time: formatClock(timeMs),
             direction: older + '→' + newer
@@ -1210,10 +1283,14 @@
         var timeTd = document.createElement('td');
         timeTd.className = 'time-col';
         timeTd.textContent = rec.time;
+        var modTd = document.createElement('td');
+        modTd.className = 'module-col';
+        modTd.innerHTML = moduleLabelHtml(rec.moduleId);
         var dirTd = document.createElement('td');
         dirTd.className = 'dir-col';
         dirTd.textContent = rec.direction;
         tr.appendChild(timeTd);
+        tr.appendChild(modTd);
         tr.appendChild(dirTd);
         body.appendChild(tr);
       });
