@@ -447,46 +447,13 @@
       background: var(--panel-inner);
     }
 
-    .clock-row {
-      display: flex;
-      align-items: stretch;
-      gap: 12px;
-      min-width: 0;
-    }
-
     .clock-panel {
-      flex: 1;
-      min-width: 0;
       border: 1px solid var(--bezel);
       border-radius: 4px;
       background: #0c1016;
       padding: 16px 18px 18px;
       text-align: center;
       box-shadow: inset 0 2px 8px rgba(0, 0, 0, 0.45);
-    }
-
-    .stamp-wrap {
-      display: flex;
-      flex-direction: column;
-      align-items: center;
-      justify-content: center;
-      gap: 6px;
-      flex-shrink: 0;
-    }
-
-    .btn-stamp {
-      min-width: 120px;
-      min-height: 44px;
-      padding: 16px 22px;
-    }
-
-    .stamp-msg {
-      min-height: 1.3em;
-      font-size: 11px;
-      letter-spacing: 0.06em;
-      color: var(--accent);
-      text-align: center;
-      word-break: keep-all;
     }
 
     .clock-label {
@@ -693,12 +660,6 @@
       white-space: nowrap;
     }
 
-    .change-log-table .slot-col {
-      width: 88px;
-      color: var(--accent);
-      font-weight: 700;
-    }
-
     .change-log-table tr.is-newest td {
       background: rgba(212, 160, 23, 0.16);
     }
@@ -752,30 +713,17 @@
         padding: 12px 10px 14px;
       }
 
-      .clock-row {
-        flex-direction: column;
-      }
-
-      .btn-stamp {
-        width: 100%;
-        min-width: 0;
-      }
-
       .change-log-table th,
       .change-log-table td {
-        padding: 8px 4px;
-        font-size: 10px;
+        padding: 8px 8px;
+        font-size: 11px;
         letter-spacing: 0;
         white-space: nowrap;
       }
 
       .change-log-table .time-col {
-        width: 58px;
-        padding-left: 4px;
-      }
-
-      .change-log-table .slot-col {
-        width: 40px;
+        width: 72px;
+        padding-left: 8px;
       }
 
       .memory-bank {
@@ -863,15 +811,9 @@
       <span class="module-tag">DATA COLLECTION MODULE</span>
     </header>
     <div class="clock-body">
-      <div class="clock-row">
-        <div class="clock-panel">
-          <div class="clock-label">時刻</div>
-          <div class="clock-digital" id="clock-digital">8.000 s</div>
-        </div>
-        <div class="stamp-wrap">
-          <button type="button" class="btn btn-sample btn-stamp" id="stamp-btn">打刻</button>
-          <p class="stamp-msg" id="stamp-msg" aria-live="polite"></p>
-        </div>
+      <div class="clock-panel">
+        <div class="clock-label">時刻</div>
+        <div class="clock-digital" id="clock-digital">8.000 s</div>
       </div>
       <div class="collection-memory">
         <div class="collection-head">
@@ -901,7 +843,6 @@
               <tr>
                 <th class="time-col" scope="col">変化時刻</th>
                 <th class="dir-col" scope="col">変化</th>
-                <th class="slot-col" scope="col"><span class="label-full">スロット</span><span class="label-short">スロ</span></th>
               </tr>
             </thead>
             <tbody id="change-log-body"></tbody>
@@ -1078,7 +1019,7 @@
     }
 
     /** シフトレジスタ: 全スロットを1段右へ送り、現在の入力を Slot 1 へ入れる。Slot 7 の旧値は捨てる。
-        その後に時刻を 1 ms 進め、5 回ごとに収集データメモリへスナップショットを残す。 */
+        その後に時刻を 1 ms 進め、5 回ごとに収集データメモリへコピーし、続けて状態変化を記録する。 */
     function sample() {
       var i;
       for (i = SLOT_COUNT - 1; i >= 1; i--) {
@@ -1091,6 +1032,7 @@
       sampleCount += 1;
       if (sampleCount % COPY_INTERVAL === 0) {
         copyToCollection();
+        recordStateChanges();
       }
       renderCollection();
     }
@@ -1171,27 +1113,6 @@
     }
 
     var changeRecords = [];
-    var stampMsgTimer = null;
-
-    function showStampMessage(text) {
-      var el = document.getElementById('stamp-msg');
-      el.textContent = text;
-      if (stampMsgTimer) {
-        clearTimeout(stampMsgTimer);
-      }
-      stampMsgTimer = setTimeout(function () {
-        el.textContent = '';
-        stampMsgTimer = null;
-      }, 2000);
-    }
-
-    function hideStampMessage() {
-      if (stampMsgTimer) {
-        clearTimeout(stampMsgTimer);
-        stampMsgTimer = null;
-      }
-      document.getElementById('stamp-msg').textContent = '';
-    }
 
     function isDuplicateChange(rec) {
       var i;
@@ -1203,8 +1124,9 @@
       return false;
     }
 
-    /** Slot 1 が最新。Slot 1〜5 を見て、隣接スロットの差を状態変化として記録する。 */
-    function onStamp() {
+    /** Slot 1 が最新。Slot 1〜5 を見て、隣接スロットの差を状態変化として記録する。
+        収集データメモリへのコピー直後に呼ぶ。変化がなければ何もしない。 */
+    function recordStateChanges() {
       var found = [];
       var k;
       for (k = 1; k <= 4; k++) {
@@ -1215,16 +1137,11 @@
           found.push({
             timeMs: timeMs,
             time: formatClock(timeMs),
-            direction: older + '→' + newer,
-            slot: k
+            direction: older + '→' + newer
           });
         }
       }
-      if (found.length === 0) {
-        showStampMessage('変化なし');
-        return;
-      }
-      hideStampMessage();
+      if (found.length === 0) return;
       var i;
       for (i = found.length - 1; i >= 0; i--) {
         if (!isDuplicateChange(found[i])) {
@@ -1236,7 +1153,6 @@
 
     function clearChangeLog() {
       changeRecords = [];
-      hideStampMessage();
       renderChangeLog();
     }
 
@@ -1252,13 +1168,8 @@
         var dirTd = document.createElement('td');
         dirTd.className = 'dir-col';
         dirTd.textContent = rec.direction;
-        var slotTd = document.createElement('td');
-        slotTd.className = 'slot-col';
-        slotTd.setAttribute('aria-label', 'Slot ' + rec.slot);
-        slotTd.innerHTML = '<span class="slot-id-full">Slot ' + rec.slot + '</span><span class="slot-id-short">S' + rec.slot + '</span>';
         tr.appendChild(timeTd);
         tr.appendChild(dirTd);
-        tr.appendChild(slotTd);
         body.appendChild(tr);
       });
     }
@@ -1270,7 +1181,6 @@
         toggleInputSignal();
       });
 
-      document.getElementById('stamp-btn').addEventListener('click', onStamp);
       document.getElementById('sample-btn').addEventListener('click', sample);
       document.getElementById('clear-btn').addEventListener('click', clearMemory);
       document.getElementById('collection-clear-btn').addEventListener('click', clearCollection);
