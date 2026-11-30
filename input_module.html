@@ -467,8 +467,10 @@
 
     .stamp-wrap {
       display: flex;
+      flex-direction: column;
       align-items: center;
       justify-content: center;
+      gap: 6px;
       flex-shrink: 0;
     }
 
@@ -476,6 +478,15 @@
       min-width: 120px;
       min-height: 44px;
       padding: 16px 22px;
+    }
+
+    .stamp-msg {
+      min-height: 1.3em;
+      font-size: 11px;
+      letter-spacing: 0.06em;
+      color: var(--accent);
+      text-align: center;
+      word-break: keep-all;
     }
 
     .clock-label {
@@ -616,6 +627,86 @@
       box-shadow: inset 3px 0 0 var(--accent);
     }
 
+    .change-log-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      flex-wrap: wrap;
+      gap: 8px 10px;
+      margin-bottom: 10px;
+    }
+
+    .change-log-head h3 {
+      font-size: 12px;
+      font-weight: 600;
+      letter-spacing: 0.1em;
+      color: var(--label);
+      margin: 0;
+    }
+
+    .change-log-table {
+      width: 100%;
+      border-collapse: collapse;
+      table-layout: fixed;
+    }
+
+    .change-log-table th,
+    .change-log-table td {
+      border-right: 1px solid var(--slot-border);
+      padding: 10px 8px;
+      text-align: center;
+      font-size: 13px;
+    }
+
+    .change-log-table th:last-child,
+    .change-log-table td:last-child {
+      border-right: none;
+    }
+
+    .change-log-table thead th {
+      background: #1e2530;
+      color: var(--muted);
+      font-size: 11px;
+      font-weight: 600;
+      letter-spacing: 0.04em;
+      position: sticky;
+      top: 0;
+      z-index: 1;
+    }
+
+    .change-log-table tbody td {
+      font-family: "SF Mono", "Consolas", "Menlo", "Courier New", monospace;
+      letter-spacing: 0.04em;
+      border-top: 1px solid var(--slot-border);
+      color: var(--text);
+    }
+
+    .change-log-table .time-col {
+      width: 92px;
+      text-align: left;
+      padding-left: 10px;
+      color: var(--label);
+      white-space: nowrap;
+    }
+
+    .change-log-table .dir-col {
+      white-space: nowrap;
+    }
+
+    .change-log-table .slot-col {
+      width: 88px;
+      color: var(--accent);
+      font-weight: 700;
+    }
+
+    .change-log-table tr.is-newest td {
+      background: rgba(212, 160, 23, 0.16);
+    }
+
+    .change-log-table tr.is-newest td:first-child {
+      box-shadow: inset 3px 0 0 var(--accent);
+    }
+
 
     @media (max-width: 860px) {
       .module-body {
@@ -668,6 +759,23 @@
       .btn-stamp {
         width: 100%;
         min-width: 0;
+      }
+
+      .change-log-table th,
+      .change-log-table td {
+        padding: 8px 4px;
+        font-size: 10px;
+        letter-spacing: 0;
+        white-space: nowrap;
+      }
+
+      .change-log-table .time-col {
+        width: 58px;
+        padding-left: 4px;
+      }
+
+      .change-log-table .slot-col {
+        width: 40px;
       }
 
       .memory-bank {
@@ -762,6 +870,7 @@
         </div>
         <div class="stamp-wrap">
           <button type="button" class="btn btn-sample btn-stamp" id="stamp-btn">打刻</button>
+          <p class="stamp-msg" id="stamp-msg" aria-live="polite"></p>
         </div>
       </div>
       <div class="collection-memory">
@@ -778,6 +887,24 @@
               <tr id="collection-head-row"></tr>
             </thead>
             <tbody id="collection-body"></tbody>
+          </table>
+        </div>
+      </div>
+      <div class="change-log">
+        <div class="change-log-head">
+          <h3>状態変化記録</h3>
+          <button type="button" class="btn btn-clear" id="change-log-clear-btn">クリア</button>
+        </div>
+        <div class="collection-bank">
+          <table class="change-log-table" id="change-log-table" aria-label="状態変化記録">
+            <thead>
+              <tr>
+                <th class="time-col" scope="col">変化時刻</th>
+                <th class="dir-col" scope="col">変化</th>
+                <th class="slot-col" scope="col"><span class="label-full">スロット</span><span class="label-short">スロ</span></th>
+              </tr>
+            </thead>
+            <tbody id="change-log-body"></tbody>
           </table>
         </div>
       </div>
@@ -1043,7 +1170,98 @@
       setInputSignal(inputSignal === 'ON' ? 'OFF' : 'ON');
     }
 
-    function onStamp() {}
+    var changeRecords = [];
+    var stampMsgTimer = null;
+
+    function showStampMessage(text) {
+      var el = document.getElementById('stamp-msg');
+      el.textContent = text;
+      if (stampMsgTimer) {
+        clearTimeout(stampMsgTimer);
+      }
+      stampMsgTimer = setTimeout(function () {
+        el.textContent = '';
+        stampMsgTimer = null;
+      }, 2000);
+    }
+
+    function hideStampMessage() {
+      if (stampMsgTimer) {
+        clearTimeout(stampMsgTimer);
+        stampMsgTimer = null;
+      }
+      document.getElementById('stamp-msg').textContent = '';
+    }
+
+    function isDuplicateChange(rec) {
+      var i;
+      for (i = 0; i < changeRecords.length; i++) {
+        if (changeRecords[i].timeMs === rec.timeMs && changeRecords[i].direction === rec.direction) {
+          return true;
+        }
+      }
+      return false;
+    }
+
+    /** Slot 1 が最新。Slot 1〜5 を見て、隣接スロットの差を状態変化として記録する。 */
+    function onStamp() {
+      var found = [];
+      var k;
+      for (k = 1; k <= 4; k++) {
+        var newer = memory[k - 1].signalState;
+        var older = memory[k].signalState;
+        if (newer !== older) {
+          var timeMs = currentTimeMs - k;
+          found.push({
+            timeMs: timeMs,
+            time: formatClock(timeMs),
+            direction: older + '→' + newer,
+            slot: k
+          });
+        }
+      }
+      if (found.length === 0) {
+        showStampMessage('変化なし');
+        return;
+      }
+      hideStampMessage();
+      var i;
+      for (i = found.length - 1; i >= 0; i--) {
+        if (!isDuplicateChange(found[i])) {
+          changeRecords.unshift(found[i]);
+        }
+      }
+      renderChangeLog();
+    }
+
+    function clearChangeLog() {
+      changeRecords = [];
+      hideStampMessage();
+      renderChangeLog();
+    }
+
+    function renderChangeLog() {
+      var body = document.getElementById('change-log-body');
+      body.innerHTML = '';
+      changeRecords.forEach(function (rec, idx) {
+        var tr = document.createElement('tr');
+        if (idx === 0) tr.className = 'is-newest';
+        var timeTd = document.createElement('td');
+        timeTd.className = 'time-col';
+        timeTd.textContent = rec.time;
+        var dirTd = document.createElement('td');
+        dirTd.className = 'dir-col';
+        dirTd.textContent = rec.direction;
+        var slotTd = document.createElement('td');
+        slotTd.className = 'slot-col';
+        slotTd.setAttribute('aria-label', 'Slot ' + rec.slot);
+        slotTd.innerHTML = '<span class="slot-id-full">Slot ' + rec.slot + '</span><span class="slot-id-short">S' + rec.slot + '</span>';
+        tr.appendChild(timeTd);
+        tr.appendChild(dirTd);
+        tr.appendChild(slotTd);
+        body.appendChild(tr);
+      });
+    }
 
     function init() {
       var toggle = document.getElementById('signal-toggle');
@@ -1056,10 +1274,12 @@
       document.getElementById('sample-btn').addEventListener('click', sample);
       document.getElementById('clear-btn').addEventListener('click', clearMemory);
       document.getElementById('collection-clear-btn').addEventListener('click', clearCollection);
+      document.getElementById('change-log-clear-btn').addEventListener('click', clearChangeLog);
       renderClock();
       renderInput();
       renderMemory();
       renderCollection();
+      renderChangeLog();
     }
 
     if (document.readyState === 'loading') {
