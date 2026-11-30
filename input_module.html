@@ -1,0 +1,657 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>タイムスタンプ機構シミュレータ — 入力モジュール</title>
+  <style>
+    :root {
+      --bg: #10141a;
+      --panel: #1b212b;
+      --panel-inner: #151a22;
+      --bezel: #2c3442;
+      --bezel-hi: #3d4758;
+      --accent: #d4a017;
+      --accent-dim: #8a6a12;
+      --text: #e8eaee;
+      --muted: #8b93a1;
+      --label: #a8b0bd;
+      --empty: #5c6573;
+      --slot: #12171f;
+      --slot-border: #2a3240;
+      --shadow: 0 12px 40px rgba(0, 0, 0, 0.45);
+      --on: #3dce6a;
+      --on-dim: #1e6b38;
+      --off: #6b7380;
+    }
+
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+
+    body {
+      min-height: 100vh;
+      background: radial-gradient(ellipse at top, #1a2230 0%, var(--bg) 55%);
+      color: var(--text);
+      font-family: "Hiragino Kaku Gothic ProN", "Hiragino Sans", "Noto Sans CJK JP",
+        "Yu Gothic", "YuGothic", "Meiryo", sans-serif;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      padding: 32px 20px;
+    }
+
+    .page-title {
+      width: min(1120px, 100%);
+      margin-bottom: 18px;
+    }
+
+    .page-title h1 {
+      font-size: 15px;
+      font-weight: 600;
+      letter-spacing: 0.08em;
+      color: var(--muted);
+    }
+
+    .module {
+      width: min(1120px, 100%);
+      background: var(--panel);
+      border: 1px solid var(--bezel);
+      border-radius: 6px;
+      box-shadow: var(--shadow), inset 0 1px 0 rgba(255, 255, 255, 0.04);
+      overflow: hidden;
+    }
+
+    .module-bezel {
+      height: 6px;
+      background: linear-gradient(90deg, var(--accent-dim), var(--accent) 20%, var(--accent) 80%, var(--accent-dim));
+    }
+
+    .module-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 16px 22px 14px;
+      border-bottom: 1px solid var(--bezel);
+      background: linear-gradient(180deg, #222936 0%, var(--panel) 100%);
+    }
+
+    .module-header h2 {
+      font-size: 18px;
+      font-weight: 700;
+      letter-spacing: 0.12em;
+    }
+
+    .module-tag {
+      font-size: 11px;
+      letter-spacing: 0.14em;
+      color: var(--accent);
+      border: 1px solid var(--accent-dim);
+      padding: 3px 8px;
+      border-radius: 2px;
+      font-family: "SF Mono", "Consolas", "Menlo", "Courier New", monospace;
+    }
+
+    .module-body {
+      display: grid;
+      grid-template-columns: 200px minmax(0, 1fr) 168px;
+      gap: 16px;
+      padding: 18px 22px 22px;
+      background: var(--panel-inner);
+      align-items: stretch;
+    }
+
+    .panel-card {
+      border: 1px solid var(--bezel);
+      border-radius: 4px;
+      background: var(--slot);
+      padding: 14px 14px 12px;
+      display: flex;
+      flex-direction: column;
+    }
+
+    .panel-card h3,
+    .memory-head h3 {
+      font-size: 12px;
+      font-weight: 600;
+      letter-spacing: 0.1em;
+      color: var(--label);
+      margin-bottom: 12px;
+    }
+
+    .signal-box {
+      align-items: center;
+      text-align: center;
+      gap: 12px;
+    }
+
+    .signal-box h3 {
+      margin-bottom: 0;
+      width: 100%;
+    }
+
+    .signal-display {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 10px;
+    }
+
+    .lamp {
+      width: 22px;
+      height: 22px;
+      border-radius: 50%;
+      background: radial-gradient(circle at 35% 30%, #4a5160, #232830 70%);
+      box-shadow:
+        inset 0 2px 4px rgba(0, 0, 0, 0.7),
+        0 0 0 2px #3d4658;
+      flex-shrink: 0;
+    }
+
+    .lamp.on {
+      background: radial-gradient(circle at 35% 30%, #e8ffd4, var(--on) 45%, var(--on-dim));
+      box-shadow:
+        0 0 14px 3px rgba(61, 206, 106, 0.55),
+        inset 0 1px 2px rgba(255, 255, 255, 0.55),
+        0 0 0 2px #2a5a38;
+    }
+
+    .signal-state {
+      font-family: "SF Mono", "Consolas", "Menlo", "Courier New", monospace;
+      font-size: 20px;
+      font-weight: 700;
+      letter-spacing: 0.12em;
+      color: var(--off);
+      min-width: 3.2em;
+      text-align: left;
+    }
+
+    .signal-state.on {
+      color: var(--on);
+    }
+
+    .toggle {
+      position: relative;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      min-width: 44px;
+      min-height: 44px;
+      padding: 10px 8px;
+      gap: 6px;
+      margin: 0;
+      border: 0;
+      background: transparent;
+      color: inherit;
+      font: inherit;
+      cursor: pointer;
+      user-select: none;
+      -webkit-user-select: none;
+      touch-action: manipulation;
+      -webkit-tap-highlight-color: rgba(212, 160, 23, 0.28);
+      -webkit-appearance: none;
+      appearance: none;
+    }
+
+    .toggle-ui {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      pointer-events: none;
+    }
+
+    .toggle-caption {
+      font-family: "SF Mono", "Consolas", "Menlo", "Courier New", monospace;
+      font-size: 10px;
+      letter-spacing: 0.08em;
+      color: var(--muted);
+    }
+
+    .toggle-caption.active-off {
+      color: var(--off);
+    }
+
+    .toggle-caption.active-on {
+      color: var(--on);
+    }
+
+    .toggle-track {
+      position: relative;
+      width: 64px;
+      height: 32px;
+      border-radius: 16px;
+      background: #2a3140;
+      border: 1px solid var(--bezel-hi);
+      box-shadow: inset 0 2px 4px rgba(0, 0, 0, 0.45);
+      transition: background 0.2s ease, border-color 0.2s ease;
+    }
+
+    .toggle-thumb {
+      position: absolute;
+      top: 2px;
+      left: 2px;
+      width: 26px;
+      height: 26px;
+      border-radius: 50%;
+      background: linear-gradient(180deg, #e8eaee, #b8bec8);
+      box-shadow: 0 1px 3px rgba(0, 0, 0, 0.5);
+      transition: transform 0.2s ease;
+    }
+
+    .toggle[aria-checked="true"] .toggle-track {
+      background: #1e5a32;
+      border-color: var(--on-dim);
+    }
+
+    .toggle[aria-checked="true"] .toggle-thumb {
+      transform: translateX(32px);
+      background: linear-gradient(180deg, #d8ffc8, #7dff9f);
+    }
+
+    .toggle:focus-visible .toggle-track {
+      outline: 2px solid var(--accent);
+      outline-offset: 2px;
+    }
+
+    .hint {
+      font-size: 10px;
+      line-height: 1.5;
+      color: var(--muted);
+      letter-spacing: 0.04em;
+      word-break: keep-all;
+    }
+
+    .memory-area {
+      display: flex;
+      flex-direction: column;
+      min-width: 0;
+    }
+
+    .memory-head {
+      display: flex;
+      align-items: baseline;
+      justify-content: space-between;
+      margin-bottom: 10px;
+    }
+
+    .memory-head h3 {
+      margin-bottom: 0;
+    }
+
+    .memory-meta {
+      font-size: 11px;
+      color: var(--muted);
+      font-family: "SF Mono", "Consolas", "Menlo", "Courier New", monospace;
+      letter-spacing: 0.04em;
+    }
+
+    .memory-bank {
+      border: 1px solid var(--bezel);
+      border-radius: 4px;
+      overflow: auto;
+      background: var(--slot);
+      flex: 1;
+      display: flex;
+      align-items: stretch;
+    }
+
+    .memory-table {
+      width: 100%;
+      border-collapse: collapse;
+      table-layout: fixed;
+    }
+
+    .memory-table th,
+    .memory-table td {
+      border-right: 1px solid var(--slot-border);
+      padding: 12px 8px;
+      text-align: center;
+      font-size: 13px;
+    }
+
+    .memory-table th:last-child,
+    .memory-table td:last-child {
+      border-right: none;
+    }
+
+    .memory-table .row-label {
+      width: 88px;
+      background: #1e2530;
+      color: var(--muted);
+      font-size: 11px;
+      font-weight: 600;
+      letter-spacing: 0.1em;
+      text-align: left;
+      padding-left: 12px;
+    }
+
+    .memory-table thead th:not(.row-label),
+    .memory-table .slot-id {
+      font-family: "SF Mono", "Consolas", "Menlo", "Courier New", monospace;
+      font-weight: 700;
+      letter-spacing: 0.04em;
+      color: var(--accent);
+      background: #1e2530;
+      font-size: 12px;
+    }
+
+    .memory-table tbody th.row-label {
+      border-top: 1px solid var(--slot-border);
+    }
+
+    .memory-table td {
+      font-family: "SF Mono", "Consolas", "Menlo", "Courier New", monospace;
+      color: var(--empty);
+      letter-spacing: 0.04em;
+      border-top: 1px solid var(--slot-border);
+    }
+
+    .memory-table td.is-on {
+      color: var(--on);
+      font-weight: 700;
+    }
+
+    .memory-table td.is-off {
+      color: #9aa3b0;
+      font-weight: 700;
+    }
+
+    .memory-table .slot-id.is-latest,
+    .memory-table td.is-latest {
+      background: rgba(212, 160, 23, 0.16);
+      box-shadow: inset 0 0 0 1px var(--accent-dim);
+    }
+
+    .sample-box {
+      align-items: stretch;
+      justify-content: center;
+      gap: 10px;
+      text-align: center;
+    }
+
+    .sample-box h3 {
+      margin-bottom: 0;
+    }
+
+    .btn {
+      font-family: inherit;
+      cursor: pointer;
+      border-radius: 4px;
+      letter-spacing: 0.1em;
+      font-weight: 700;
+    }
+
+    .btn-sample {
+      background: linear-gradient(180deg, #3a4558, #2a3344);
+      color: var(--text);
+      border: 1px solid var(--bezel-hi);
+      padding: 16px 10px;
+      font-size: 13px;
+      box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08), 0 2px 0 #151a22;
+    }
+
+    .btn-sample:hover:not(:disabled) {
+      background: linear-gradient(180deg, #46546a, #323c4e);
+      border-color: var(--accent-dim);
+    }
+
+    .btn-sample:active:not(:disabled) {
+      transform: translateY(1px);
+      box-shadow: inset 0 2px 4px rgba(0, 0, 0, 0.4);
+    }
+
+    .btn-sample:disabled {
+      opacity: 0.45;
+      cursor: not-allowed;
+    }
+
+    .btn-clear {
+      background: transparent;
+      color: var(--muted);
+      border: 1px solid var(--bezel);
+      padding: 7px 10px;
+      font-size: 11px;
+    }
+
+    .btn-clear:hover {
+      color: var(--text);
+      border-color: var(--bezel-hi);
+    }
+
+    .sample-status {
+      font-family: "SF Mono", "Consolas", "Menlo", "Courier New", monospace;
+      font-size: 10px;
+      letter-spacing: 0.04em;
+      color: var(--muted);
+      min-height: 1.4em;
+    }
+
+    .sample-status.full {
+      color: var(--accent);
+    }
+
+    @media (max-width: 860px) {
+      .module-body {
+        grid-template-columns: 1fr;
+      }
+
+      .signal-box,
+      .sample-box {
+        flex-direction: row;
+        flex-wrap: wrap;
+        justify-content: center;
+        align-items: center;
+        gap: 12px 16px;
+      }
+
+      .signal-box h3,
+      .sample-box h3 {
+        width: 100%;
+        text-align: center;
+      }
+    }
+  </style>
+</head>
+<body>
+  <header class="page-title">
+    <h1>制御装置　タイムスタンプ機構シミュレータ</h1>
+  </header>
+
+  <section class="module" aria-label="入力モジュール">
+    <div class="module-bezel" aria-hidden="true"></div>
+    <header class="module-header">
+      <h2>入力モジュール</h2>
+      <span class="module-tag">INPUT MODULE</span>
+    </header>
+
+    <div class="module-body">
+      <aside class="panel-card signal-box" aria-label="入力信号">
+        <h3>入力信号</h3>
+        <div class="signal-display">
+          <span class="lamp" id="signal-lamp" aria-hidden="true"></span>
+          <span class="signal-state" id="signal-state">OFF</span>
+        </div>
+        <button type="button" class="toggle" id="signal-toggle" role="switch" aria-label="入力信号の切替" aria-checked="false">
+          <span class="toggle-ui">
+            <span class="toggle-caption" id="caption-off">OFF</span>
+            <span class="toggle-track"><span class="toggle-thumb"></span></span>
+            <span class="toggle-caption" id="caption-on">ON</span>
+          </span>
+        </button>
+        <p class="hint">スイッチで切り替えます</p>
+        <noscript><p class="hint">JavaScript を有効にするか、ファイルをダウンロードしてブラウザで開いてください。</p></noscript>
+      </aside>
+
+      <div class="memory-area">
+        <div class="memory-head">
+          <h3>入力データを格納するメモリ</h3>
+          <span class="memory-meta">7 SLOTS</span>
+        </div>
+        <div class="memory-bank">
+          <table class="memory-table" id="memory-table" aria-label="入力メモリ">
+            <thead>
+              <tr id="slot-row"></tr>
+            </thead>
+            <tbody>
+              <tr id="state-row"></tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      <aside class="panel-card sample-box" aria-label="サンプリング">
+        <h3>サンプリング</h3>
+        <button type="button" class="btn btn-sample" id="sample-btn">サンプリング</button>
+        <p class="sample-status" id="sample-status">次: Slot 1</p>
+        <button type="button" class="btn btn-clear" id="clear-btn">クリア</button>
+      </aside>
+    </div>
+  </section>
+
+  <script>
+    const EMPTY = '—';
+    const SLOT_COUNT = 7;
+
+    /** 入力モジュールのメモリ。signalState は 'ON' | 'OFF'。初期値はすべて OFF。 */
+    const memory = Array.from({ length: SLOT_COUNT }, (_, i) => ({
+      slot: i + 1,
+      signalState: 'OFF'
+    }));
+
+    let inputSignal = 'OFF';
+    let nextSlotIndex = 0;
+    let lastWrittenSlot = null;
+
+    function formatValue(value) {
+      return value == null || value === '' ? EMPTY : String(value);
+    }
+
+    function writeSlot(slotNumber, signalState) {
+      const entry = memory[slotNumber - 1];
+      if (!entry) return false;
+      entry.signalState = signalState;
+      lastWrittenSlot = slotNumber;
+      renderMemory();
+      return true;
+    }
+
+    function sample() {
+      if (nextSlotIndex >= SLOT_COUNT) return;
+      writeSlot(nextSlotIndex + 1, inputSignal);
+      nextSlotIndex += 1;
+      renderControls();
+    }
+
+    function clearMemory() {
+      memory.forEach((entry) => {
+        entry.signalState = 'OFF';
+      });
+      nextSlotIndex = 0;
+      lastWrittenSlot = null;
+      renderMemory();
+      renderControls();
+    }
+
+    function setInputSignal(state) {
+      inputSignal = state === 'ON' ? 'ON' : 'OFF';
+      renderInput();
+    }
+
+    function renderInput() {
+      const isOn = inputSignal === 'ON';
+      const lamp = document.getElementById('signal-lamp');
+      const label = document.getElementById('signal-state');
+      const toggle = document.getElementById('signal-toggle');
+      const capOff = document.getElementById('caption-off');
+      const capOn = document.getElementById('caption-on');
+
+      lamp.classList.toggle('on', isOn);
+      label.textContent = inputSignal;
+      label.classList.toggle('on', isOn);
+      toggle.setAttribute('aria-checked', isOn ? 'true' : 'false');
+      capOff.classList.toggle('active-off', !isOn);
+      capOn.classList.toggle('active-on', isOn);
+    }
+
+    function renderMemory() {
+      const slotRow = document.getElementById('slot-row');
+      const stateRow = document.getElementById('state-row');
+      slotRow.innerHTML = '';
+      stateRow.innerHTML = '';
+
+      const slotLabel = document.createElement('th');
+      slotLabel.scope = 'row';
+      slotLabel.className = 'row-label';
+      slotLabel.textContent = 'スロット';
+      slotRow.appendChild(slotLabel);
+
+      const stateLabel = document.createElement('th');
+      stateLabel.scope = 'row';
+      stateLabel.className = 'row-label';
+      stateLabel.textContent = '信号状態';
+      stateRow.appendChild(stateLabel);
+
+      memory.forEach((entry) => {
+        const isLatest = lastWrittenSlot === entry.slot;
+        const head = document.createElement('th');
+        head.scope = 'col';
+        head.className = 'slot-id' + (isLatest ? ' is-latest' : '');
+        head.dataset.slot = String(entry.slot);
+        head.textContent = 'Slot ' + entry.slot;
+        slotRow.appendChild(head);
+
+        const cell = document.createElement('td');
+        cell.dataset.slot = String(entry.slot);
+        cell.dataset.field = 'signalState';
+        cell.textContent = formatValue(entry.signalState);
+        if (isLatest) cell.classList.add('is-latest');
+        if (entry.signalState === 'ON') cell.classList.add('is-on');
+        if (entry.signalState === 'OFF') cell.classList.add('is-off');
+        stateRow.appendChild(cell);
+      });
+    }
+
+    function renderControls() {
+      const btn = document.getElementById('sample-btn');
+      const status = document.getElementById('sample-status');
+      const full = nextSlotIndex >= SLOT_COUNT;
+      btn.disabled = full;
+      if (full) {
+        status.textContent = 'メモリ満杯';
+        status.classList.add('full');
+      } else {
+        status.textContent = '次: Slot ' + (nextSlotIndex + 1);
+        status.classList.remove('full');
+      }
+    }
+
+    function toggleInputSignal() {
+      setInputSignal(inputSignal === 'ON' ? 'OFF' : 'ON');
+    }
+
+    function init() {
+      var toggle = document.getElementById('signal-toggle');
+      toggle.addEventListener('click', function (e) {
+        e.preventDefault();
+        toggleInputSignal();
+      });
+
+      document.getElementById('sample-btn').addEventListener('click', sample);
+      document.getElementById('clear-btn').addEventListener('click', clearMemory);
+      renderInput();
+      renderMemory();
+      renderControls();
+    }
+
+    if (document.readyState === 'loading') {
+      document.addEventListener('DOMContentLoaded', init);
+    } else {
+      init();
+    }
+  </script>
+</body>
+</html>
