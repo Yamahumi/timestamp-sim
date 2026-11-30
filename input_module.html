@@ -6,7 +6,7 @@
   <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
   <meta http-equiv="Pragma" content="no-cache">
   <meta http-equiv="Expires" content="0">
-  <title>タイムスタンプ機構シミュレータ v0.1</title>
+  <title>タイムスタンプ機構シミュレータ v0.2</title>
   <style>
     :root {
       --bg: #10141a;
@@ -43,7 +43,7 @@
       display: flex;
       flex-direction: column;
       align-items: center;
-      justify-content: center;
+      justify-content: flex-start;
       padding: 32px 20px;
     }
 
@@ -76,6 +76,14 @@
       display: flex;
       flex-direction: column;
       gap: 16px;
+    }
+
+    #input-modules {
+      display: flex;
+      flex-direction: column;
+      gap: 16px;
+      min-width: 0;
+      width: 100%;
     }
 
     .module {
@@ -445,6 +453,13 @@
       color: var(--muted);
     }
 
+    .sample-phase {
+      font-family: "SF Mono", "Consolas", "Menlo", "Courier New", monospace;
+      font-size: 10px;
+      letter-spacing: 0.04em;
+      color: var(--muted);
+    }
+
     .btn-clear {
       background: transparent;
       color: var(--muted);
@@ -494,6 +509,13 @@
       line-height: 1.15;
       text-shadow: 0 0 14px rgba(212, 160, 23, 0.35);
       word-break: break-all;
+    }
+
+    .clock-note {
+      margin: 8px 0 0;
+      font-size: 10px;
+      letter-spacing: 0.04em;
+      color: var(--muted);
     }
 
     .collection-memory {
@@ -712,7 +734,8 @@
       }
 
       .signal-box h3,
-      .sample-box h3 {
+      .sample-box h3,
+      .sample-phase {
         width: 100%;
         text-align: center;
       }
@@ -821,7 +844,7 @@
 <body>
   <header class="page-title">
     <h1>制御装置　タイムスタンプ機構シミュレータ</h1>
-    <span class="app-version">v0.1</span>
+    <span class="app-version">v0.2</span>
   </header>
 
   <div class="modules">
@@ -835,6 +858,7 @@
       <div class="clock-panel">
         <div class="clock-label">時刻</div>
         <div class="clock-digital" id="clock-digital">8.000 s</div>
+        <p class="clock-note">入力モジュール1のサンプリングで +1 ms</p>
       </div>
       <div class="collection-memory">
         <div class="collection-head">
@@ -873,65 +897,18 @@
     </div>
   </section>
 
-  <section class="module" id="input-module" aria-label="入力モジュール">
-    <div class="module-bezel" aria-hidden="true"></div>
-    <header class="module-header">
-      <h2>入力モジュール</h2>
-      <span class="module-tag">INPUT MODULE</span>
-    </header>
-
-    <div class="module-body">
-      <aside class="panel-card signal-box" aria-label="入力信号">
-        <h3>入力信号</h3>
-        <div class="signal-display">
-          <span class="lamp" id="signal-lamp" aria-hidden="true"></span>
-          <span class="signal-state" id="signal-state">OFF</span>
-        </div>
-        <button type="button" class="toggle" id="signal-toggle" role="switch" aria-label="入力信号の切替" aria-checked="false">
-          <span class="toggle-ui">
-            <span class="toggle-caption" id="caption-off">OFF</span>
-            <span class="toggle-track"><span class="toggle-thumb"></span></span>
-            <span class="toggle-caption" id="caption-on">ON</span>
-          </span>
-        </button>
-        <p class="hint">スイッチで切り替えます</p>
-        <noscript><p class="hint">JavaScript を有効にするか、ファイルをダウンロードしてブラウザで開いてください。</p></noscript>
-      </aside>
-
-      <div class="memory-area">
-        <div class="memory-head">
-          <h3>入力データを格納するメモリ</h3>
-          <span class="memory-meta">7 SLOTS</span>
-        </div>
-        <div class="memory-bank">
-          <table class="memory-table" id="memory-table" aria-label="入力メモリ">
-            <thead>
-              <tr id="slot-row"></tr>
-            </thead>
-            <tbody>
-              <tr id="state-row"></tr>
-            </tbody>
-          </table>
-        </div>
-      </div>
-
-      <aside class="panel-card sample-box" aria-label="自動サンプリング">
-        <h3>自動サンプリング（2秒周期）</h3>
-        <div class="auto-sample-status">
-          <span class="sample-pulse" id="sample-pulse" aria-hidden="true"></span>
-          <span class="auto-sample-label">稼働中</span>
-        </div>
-        <button type="button" class="btn btn-clear" id="clear-btn">クリア</button>
-      </aside>
-    </div>
-  </section>
+  <div id="input-modules"></div>
+  <noscript><p class="hint">JavaScript を有効にするか、ファイルをダウンロードしてブラウザで開いてください。</p></noscript>
   </div>
 
   <script>
     const EMPTY = '—';
     const SLOT_COUNT = 7;
+    const SAMPLE_PERIOD_MS = 2000;
+    const COPY_INTERVAL = 5;
 
-    /** データ収集モジュールの時刻。1 ms 単位の整数。初期値は 8000（8.000 s）。 */
+    /** データ収集モジュールの時刻。1 ms 単位の整数。初期値は 8000（8.000 s）。
+        時刻は入力モジュール1のサンプリング時のみ 1 ms 進む。 */
     var currentTimeMs = 8000;
 
     function pad3(n) {
@@ -963,26 +940,44 @@
       renderClock();
     }
 
+    function formatOffsetLabel(ms) {
+      return '位相 +' + (ms / 1000).toFixed(1) + ' s';
+    }
 
-    /** 入力モジュールのメモリ。signalState は 'ON' | 'OFF'。初期値はすべて OFF。 */
-    const memory = Array.from({ length: SLOT_COUNT }, (_, i) => ({
-      slot: i + 1,
-      signalState: 'OFF'
-    }));
+    function createEmptyMemory() {
+      var arr = [];
+      var i;
+      for (i = 0; i < SLOT_COUNT; i++) {
+        arr.push({ slot: i + 1, signalState: 'OFF' });
+      }
+      return arr;
+    }
 
-    let inputSignal = 'OFF';
-    let lastWrittenSlot = null;
+    var inputModules = [
+      { id: 1, offsetMs: 0, title: '入力モジュール1', tag: 'INPUT MODULE 1' },
+      { id: 2, offsetMs: 700, title: '入力モジュール2', tag: 'INPUT MODULE 2' },
+      { id: 3, offsetMs: 1300, title: '入力モジュール3', tag: 'INPUT MODULE 3' }
+    ];
+
+    inputModules.forEach(function (mod) {
+      mod.memory = createEmptyMemory();
+      mod.inputSignal = 'OFF';
+      mod.lastWrittenSlot = null;
+      mod.sampleCount = 0;
+    });
+
+    function el(mod, base) {
+      return document.getElementById(base + '-' + mod.id);
+    }
 
     function formatValue(value) {
       return value == null || value === '' ? EMPTY : String(value);
     }
 
-    var COPY_INTERVAL = 5;
-    var sampleCount = 0;
     var collectionRecords = [];
 
     function samplesUntilCopy() {
-      var rem = sampleCount % COPY_INTERVAL;
+      var rem = inputModules[0].sampleCount % COPY_INTERVAL;
       return rem === 0 ? COPY_INTERVAL : (COPY_INTERVAL - rem);
     }
 
@@ -990,7 +985,7 @@
       collectionRecords.unshift({
         time: formatClock(currentTimeMs),
         timeMs: currentTimeMs,
-        slots: memory.map(function (entry) { return entry.signalState; })
+        slots: inputModules[0].memory.map(function (entry) { return entry.signalState; })
       });
     }
 
@@ -1042,89 +1037,103 @@
       });
     }
 
-    /** シフトレジスタ: 全スロットを1段右へ送り、現在の入力を Slot 1 へ入れる。Slot 7 の旧値は捨てる。
-        その後に時刻を 1 ms 進め、5 回ごとに収集データメモリへコピーし、続けて状態変化を記録する。 */
-    function sample() {
+    /** 指定モジュールのスロットを1段シフトし、現在の入力を Slot 1 へ入れる。
+        時刻の +1 ms、5回ごとのコピーと状態変化記録は入力モジュール1のみ。 */
+    function sampleModule(mod) {
       var i;
       for (i = SLOT_COUNT - 1; i >= 1; i--) {
-        memory[i].signalState = memory[i - 1].signalState;
+        mod.memory[i].signalState = mod.memory[i - 1].signalState;
       }
-      memory[0].signalState = inputSignal;
-      lastWrittenSlot = 1;
-      renderMemory(true);
-      setTime(currentTimeMs + 1);
-      sampleCount += 1;
-      if (sampleCount % COPY_INTERVAL === 0) {
-        copyToCollection();
-        recordStateChanges();
+      mod.memory[0].signalState = mod.inputSignal;
+      mod.lastWrittenSlot = 1;
+      renderMemory(mod, true);
+      pulseSampleIndicator(mod);
+      mod.sampleCount += 1;
+
+      if (mod.id === 1) {
+        setTime(currentTimeMs + 1);
+        if (mod.sampleCount % COPY_INTERVAL === 0) {
+          copyToCollection();
+          recordStateChanges();
+        }
+        renderCollection();
       }
-      renderCollection();
-      pulseSampleIndicator();
     }
 
-    function pulseSampleIndicator() {
-      var el = document.getElementById('sample-pulse');
-      if (!el) return;
-      el.classList.remove('flash');
-      void el.offsetWidth;
-      el.classList.add('flash');
+    function scheduleSampling(mod) {
+      function tick() {
+        sampleModule(mod);
+        setTimeout(tick, SAMPLE_PERIOD_MS);
+      }
+      if (mod.offsetMs <= 0) {
+        tick();
+      } else {
+        setTimeout(tick, mod.offsetMs);
+      }
+    }
+
+    function pulseSampleIndicator(mod) {
+      var node = el(mod, 'sample-pulse');
+      if (!node) return;
+      node.classList.remove('flash');
+      void node.offsetWidth;
+      node.classList.add('flash');
       setTimeout(function () {
-        el.classList.remove('flash');
+        node.classList.remove('flash');
       }, 180);
     }
 
-    function clearMemory() {
-      memory.forEach(function (entry) {
+    function clearMemory(mod) {
+      mod.memory.forEach(function (entry) {
         entry.signalState = 'OFF';
       });
-      lastWrittenSlot = null;
-      renderMemory();
+      mod.lastWrittenSlot = null;
+      renderMemory(mod);
     }
 
-    function setInputSignal(state) {
-      inputSignal = state === 'ON' ? 'ON' : 'OFF';
-      renderInput();
+    function setInputSignal(mod, state) {
+      mod.inputSignal = state === 'ON' ? 'ON' : 'OFF';
+      renderInput(mod);
     }
 
-    function renderInput() {
-      const isOn = inputSignal === 'ON';
-      const lamp = document.getElementById('signal-lamp');
-      const label = document.getElementById('signal-state');
-      const toggle = document.getElementById('signal-toggle');
-      const capOff = document.getElementById('caption-off');
-      const capOn = document.getElementById('caption-on');
-
+    function renderInput(mod) {
+      var isOn = mod.inputSignal === 'ON';
+      var lamp = el(mod, 'signal-lamp');
+      var label = el(mod, 'signal-state');
+      var toggle = el(mod, 'signal-toggle');
+      var capOff = el(mod, 'caption-off');
+      var capOn = el(mod, 'caption-on');
       lamp.classList.toggle('on', isOn);
-      label.textContent = inputSignal;
+      label.textContent = mod.inputSignal;
       label.classList.toggle('on', isOn);
       toggle.setAttribute('aria-checked', isOn ? 'true' : 'false');
       capOff.classList.toggle('active-off', !isOn);
       capOn.classList.toggle('active-on', isOn);
     }
 
-    function renderMemory(animateShift) {
-      const slotRow = document.getElementById('slot-row');
-      const stateRow = document.getElementById('state-row');
+    function renderMemory(mod, animateShift) {
+      var slotRow = el(mod, 'slot-row');
+      var stateRow = el(mod, 'state-row');
       slotRow.innerHTML = '';
       stateRow.innerHTML = '';
 
-      const slotLabel = document.createElement('th');
+      var slotLabel = document.createElement('th');
       slotLabel.scope = 'row';
       slotLabel.className = 'row-label';
       slotLabel.setAttribute('aria-label', 'スロット');
       slotLabel.innerHTML = '<span class="label-full">スロット</span><span class="label-short">スロ</span>';
       slotRow.appendChild(slotLabel);
 
-      const stateLabel = document.createElement('th');
+      var stateLabel = document.createElement('th');
       stateLabel.scope = 'row';
       stateLabel.className = 'row-label';
       stateLabel.setAttribute('aria-label', '信号状態');
       stateLabel.innerHTML = '<span class="label-full">信号状態</span><span class="label-short">状態</span>';
       stateRow.appendChild(stateLabel);
 
-      memory.forEach((entry) => {
-        const isLatest = lastWrittenSlot === entry.slot;
-        const head = document.createElement('th');
+      mod.memory.forEach(function (entry) {
+        var isLatest = mod.lastWrittenSlot === entry.slot;
+        var head = document.createElement('th');
         head.scope = 'col';
         head.className = 'slot-id' + (isLatest ? ' is-latest' : '');
         head.dataset.slot = String(entry.slot);
@@ -1132,7 +1141,7 @@
         head.innerHTML = '<span class="slot-id-full">Slot ' + entry.slot + '</span><span class="slot-id-short">S' + entry.slot + '</span>';
         slotRow.appendChild(head);
 
-        const cell = document.createElement('td');
+        var cell = document.createElement('td');
         cell.dataset.slot = String(entry.slot);
         cell.dataset.field = 'signalState';
         cell.textContent = formatValue(entry.signalState);
@@ -1144,8 +1153,8 @@
       });
     }
 
-    function toggleInputSignal() {
-      setInputSignal(inputSignal === 'ON' ? 'OFF' : 'ON');
+    function toggleInputSignal(mod) {
+      setInputSignal(mod, mod.inputSignal === 'ON' ? 'OFF' : 'ON');
     }
 
     var changeRecords = [];
@@ -1160,9 +1169,9 @@
       return false;
     }
 
-    /** Slot 1 が最新。Slot 1〜5 を見て、隣接スロットの差を状態変化として記録する。
-        収集データメモリへのコピー直後に呼ぶ。変化がなければ何もしない。 */
+    /** Slot 1 が最新。入力モジュール1の Slot 1〜5 を見て隣接スロットの差を記録する。 */
     function recordStateChanges() {
+      var memory = inputModules[0].memory;
       var found = [];
       var k;
       for (k = 1; k <= 4; k++) {
@@ -1210,22 +1219,80 @@
       });
     }
 
+    function buildInputModule(mod) {
+      var id = String(mod.id);
+      var section = document.createElement('section');
+      section.className = 'module';
+      section.id = 'input-module-' + id;
+      section.setAttribute('aria-label', mod.title);
+      section.innerHTML =
+        '<div class="module-bezel" aria-hidden="true"></div>' +
+        '<header class="module-header">' +
+          '<h2>' + mod.title + '</h2>' +
+          '<span class="module-tag">' + mod.tag + '</span>' +
+        '</header>' +
+        '<div class="module-body">' +
+          '<aside class="panel-card signal-box" aria-label="入力信号">' +
+            '<h3>入力信号</h3>' +
+            '<div class="signal-display">' +
+              '<span class="lamp" id="signal-lamp-' + id + '" aria-hidden="true"></span>' +
+              '<span class="signal-state" id="signal-state-' + id + '">OFF</span>' +
+            '</div>' +
+            '<button type="button" class="toggle" id="signal-toggle-' + id + '" role="switch" aria-label="' + mod.title + 'の入力信号の切替" aria-checked="false">' +
+              '<span class="toggle-ui">' +
+                '<span class="toggle-caption" id="caption-off-' + id + '">OFF</span>' +
+                '<span class="toggle-track"><span class="toggle-thumb"></span></span>' +
+                '<span class="toggle-caption" id="caption-on-' + id + '">ON</span>' +
+              '</span>' +
+            '</button>' +
+            '<p class="hint">スイッチで切り替えます</p>' +
+          '</aside>' +
+          '<div class="memory-area">' +
+            '<div class="memory-head">' +
+              '<h3>入力データを格納するメモリ</h3>' +
+              '<span class="memory-meta">7 SLOTS</span>' +
+            '</div>' +
+            '<div class="memory-bank">' +
+              '<table class="memory-table" id="memory-table-' + id + '" aria-label="' + mod.title + 'の入力メモリ">' +
+                '<thead><tr id="slot-row-' + id + '"></tr></thead>' +
+                '<tbody><tr id="state-row-' + id + '"></tr></tbody>' +
+              '</table>' +
+            '</div>' +
+          '</div>' +
+          '<aside class="panel-card sample-box" aria-label="自動サンプリング">' +
+            '<h3>自動サンプリング（2秒周期）</h3>' +
+            '<p class="sample-phase">' + formatOffsetLabel(mod.offsetMs) + '</p>' +
+            '<div class="auto-sample-status">' +
+              '<span class="sample-pulse" id="sample-pulse-' + id + '" aria-hidden="true"></span>' +
+              '<span class="auto-sample-label">稼働中</span>' +
+            '</div>' +
+            '<button type="button" class="btn btn-clear" id="clear-btn-' + id + '">クリア</button>' +
+          '</aside>' +
+        '</div>';
+      return section;
+    }
+
     function init() {
-      var toggle = document.getElementById('signal-toggle');
-      toggle.addEventListener('click', function (e) {
-        e.preventDefault();
-        toggleInputSignal();
+      var host = document.getElementById('input-modules');
+      inputModules.forEach(function (mod) {
+        host.appendChild(buildInputModule(mod));
+        renderInput(mod);
+        renderMemory(mod);
+        el(mod, 'signal-toggle').addEventListener('click', function (e) {
+          e.preventDefault();
+          toggleInputSignal(mod);
+        });
+        el(mod, 'clear-btn').addEventListener('click', function () {
+          clearMemory(mod);
+        });
       });
 
-      document.getElementById('clear-btn').addEventListener('click', clearMemory);
       document.getElementById('collection-clear-btn').addEventListener('click', clearCollection);
       document.getElementById('change-log-clear-btn').addEventListener('click', clearChangeLog);
       renderClock();
-      renderInput();
-      renderMemory();
       renderCollection();
       renderChangeLog();
-      setInterval(sample, 2000);
+      inputModules.forEach(scheduleSampling);
     }
 
     if (document.readyState === 'loading') {
