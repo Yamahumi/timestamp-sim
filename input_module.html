@@ -433,6 +433,89 @@
       gap: 8px;
     }
 
+    .sample-gauge {
+      position: relative;
+      width: 24px;
+      height: 24px;
+      flex-shrink: 0;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+    }
+
+    .sample-gauge svg {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      overflow: visible;
+    }
+
+    .gauge-track {
+      fill: none;
+      stroke: #3d4658;
+      stroke-width: 1.5;
+    }
+
+    .gauge-arc {
+      fill: none;
+      stroke: var(--accent);
+      stroke-width: 1.5;
+      stroke-linecap: round;
+    }
+
+    .sample-gauge .sample-pulse {
+      position: relative;
+      z-index: 1;
+    }
+
+    .sample-gauge-collection {
+      width: 56px;
+      height: 56px;
+    }
+
+    .sample-gauge-collection .gauge-track,
+    .sample-gauge-collection .gauge-arc {
+      stroke-width: 1.4;
+    }
+
+    .gauge-tick-mark {
+      stroke: var(--accent-dim);
+      stroke-width: 1.25;
+      stroke-linecap: round;
+    }
+
+    .gauge-tick-label {
+      fill: var(--label);
+      font-size: 7px;
+      font-weight: 700;
+      font-family: "SF Mono", "Consolas", "Menlo", "Courier New", sans-serif;
+      letter-spacing: 0;
+    }
+
+    .gauge-tick.is-latest .gauge-tick-mark {
+      stroke: var(--accent);
+    }
+
+    .gauge-tick.is-latest .gauge-tick-label {
+      fill: var(--accent);
+    }
+
+    .gauge-tick.is-flash .gauge-tick-mark {
+      stroke: var(--on);
+      stroke-width: 2;
+    }
+
+    .gauge-tick.is-flash .gauge-tick-label {
+      fill: var(--on);
+    }
+
+    .gauge-origin {
+      stroke: #5c6573;
+      stroke-width: 1;
+      stroke-linecap: round;
+    }
+
     .sample-pulse {
       width: 12px;
       height: 12px;
@@ -915,7 +998,7 @@
         </div>
         <p class="clock-note">1/2000倍速（1 ms = 2 秒）</p>
         <div class="auto-sample-status clock-sample-status">
-          <span class="sample-pulse" id="collection-pulse" aria-hidden="true"></span>
+          <span class="sample-gauge sample-gauge-collection" id="collection-gauge" data-gauge="collection" aria-hidden="true"></span>
           <span class="auto-sample-label">稼働中</span>
         </div>
       </div>
@@ -1033,6 +1116,122 @@
     function renderClock() {
       document.getElementById('clock-digital').textContent = formatClockMs(currentSimUs);
       document.getElementById('clock-frac').textContent = formatFracMs(currentSimUs);
+      renderGauges();
+    }
+
+    /** 位相を含む周期上の位置 0..1。12時が周期の始点（入力はサンプリング、収集は5 ms周期の位相0）。 */
+    function gaugeFraction(simUs, phaseUs, periodUs) {
+      var delta = Math.floor(Number(simUs)) - phaseUs;
+      var rem = ((delta % periodUs) + periodUs) % periodUs;
+      return rem / periodUs;
+    }
+
+    function setGaugeProgress(root, frac) {
+      if (!root) return;
+      var arc = root.querySelector('.gauge-arc');
+      if (!arc) return;
+      var len = frac * 1000;
+      if (len < 0.001) len = 0;
+      if (len > 999.999) len = 999.999;
+      arc.setAttribute('stroke-dasharray', len.toFixed(3) + ' 1000');
+      root.setAttribute('data-frac', frac.toFixed(5));
+    }
+
+    function renderGauges() {
+      inputModules.forEach(function (mod) {
+        setGaugeProgress(document.getElementById('sample-gauge-' + mod.id),
+          gaugeFraction(currentSimUs, START_SIM_US + mod.offsetUs, MODULE_PERIOD_US));
+      });
+      setGaugeProgress(document.getElementById('collection-gauge'),
+        gaugeFraction(currentSimUs, START_SIM_US, COLLECTION_PERIOD_US));
+    }
+
+    function highlightCollectionTick(modId) {
+      var root = document.getElementById('collection-gauge');
+      if (!root) return;
+      var ticks = root.querySelectorAll('.gauge-tick');
+      var i;
+      for (i = 0; i < ticks.length; i++) {
+        var isThis = ticks[i].getAttribute('data-copy') === String(modId);
+        ticks[i].classList.toggle('is-latest', isThis);
+        ticks[i].classList.remove('is-flash');
+        if (isThis) {
+          void ticks[i].getBoundingClientRect();
+          ticks[i].classList.add('is-flash');
+          setTimeout(function (node) {
+            return function () { node.classList.remove('is-flash'); };
+          }(ticks[i]), 180);
+        }
+      }
+    }
+
+    function svgEl(name, attrs) {
+      var node = document.createElementNS('http://www.w3.org/2000/svg', name);
+      var key;
+      for (key in attrs) {
+        if (Object.prototype.hasOwnProperty.call(attrs, key)) {
+          node.setAttribute(key, attrs[key]);
+        }
+      }
+      return node;
+    }
+
+    function polar(cx, cy, r, frac) {
+      var a = frac * Math.PI * 2;
+      return { x: cx + r * Math.sin(a), y: cy - r * Math.cos(a) };
+    }
+
+    function buildCollectionGauge() {
+      var host = document.getElementById('collection-gauge');
+      var cx = 32;
+      var cy = 32;
+      var svg = svgEl('svg', { viewBox: '0 0 64 64', 'aria-hidden': 'true' });
+      var rot = svgEl('g', { transform: 'rotate(-90 32 32)' });
+      rot.appendChild(svgEl('circle', { class: 'gauge-track', cx: '32', cy: '32', r: '17', pathLength: '1000' }));
+      rot.appendChild(svgEl('circle', { class: 'gauge-arc', cx: '32', cy: '32', r: '17', pathLength: '1000', 'stroke-dasharray': '0 1000' }));
+      svg.appendChild(rot);
+
+      var originA = polar(cx, cy, 14.2, 0);
+      var originB = polar(cx, cy, 19.6, 0);
+      svg.appendChild(svgEl('line', {
+        class: 'gauge-origin',
+        x1: originA.x.toFixed(2), y1: originA.y.toFixed(2),
+        x2: originB.x.toFixed(2), y2: originB.y.toFixed(2)
+      }));
+
+      inputModules.forEach(function (mod) {
+        var frac = mod.copyOffsetUs / COLLECTION_PERIOD_US;
+        var a = polar(cx, cy, 14.2, frac);
+        var b = polar(cx, cy, 19.8, frac);
+        var lab = polar(cx, cy, 25.2, frac);
+        var g = svgEl('g', {
+          class: 'gauge-tick',
+          'data-copy': String(mod.id),
+          'data-frac': frac.toFixed(5)
+        });
+        g.appendChild(svgEl('line', {
+          class: 'gauge-tick-mark',
+          x1: a.x.toFixed(2), y1: a.y.toFixed(2),
+          x2: b.x.toFixed(2), y2: b.y.toFixed(2)
+        }));
+        var text = svgEl('text', {
+          class: 'gauge-tick-label',
+          x: lab.x.toFixed(2),
+          y: lab.y.toFixed(2),
+          'text-anchor': 'middle',
+          'dominant-baseline': 'middle'
+        });
+        text.textContent = String(mod.id);
+        g.appendChild(text);
+        svg.appendChild(g);
+      });
+
+      var pulse = document.createElement('span');
+      pulse.className = 'sample-pulse';
+      pulse.id = 'collection-pulse';
+      pulse.setAttribute('aria-hidden', 'true');
+      host.appendChild(svg);
+      host.appendChild(pulse);
     }
 
     function createEmptyMemory() {
@@ -1182,6 +1381,7 @@
       lastCopiedModuleId = mod.id;
       mod.copyCount += 1;
       collectionCount += 1;
+      highlightCollectionTick(mod.id);
     }
 
     /**
@@ -1464,7 +1664,15 @@
             '<h3>自動サンプリング</h3>' +
             '<p class="sample-phase">周期 1 ms　' + formatOffsetLabel(mod.offsetUs) + '</p>' +
             '<div class="auto-sample-status">' +
-              '<span class="sample-pulse" id="sample-pulse-' + id + '" aria-hidden="true"></span>' +
+              '<span class="sample-gauge" id="sample-gauge-' + id + '" data-gauge="input" data-module="' + id + '" aria-hidden="true">' +
+                '<svg viewBox="0 0 32 32" aria-hidden="true">' +
+                  '<g transform="rotate(-90 16 16)">' +
+                    '<circle class="gauge-track" cx="16" cy="16" r="13" pathLength="1000"></circle>' +
+                    '<circle class="gauge-arc" cx="16" cy="16" r="13" pathLength="1000" stroke-dasharray="0 1000"></circle>' +
+                  '</g>' +
+                '</svg>' +
+                '<span class="sample-pulse" id="sample-pulse-' + id + '"></span>' +
+              '</span>' +
               '<span class="auto-sample-label">稼働中</span>' +
             '</div>' +
             '<button type="button" class="btn btn-clear" id="clear-btn-' + id + '">クリア</button>' +
@@ -1493,6 +1701,7 @@
       renderCollection();
       renderChangeLog();
 
+      buildCollectionGauge();
       realOriginMs = performance.now();
       lastSyncedSimUs = START_SIM_US;
       currentSimUs = START_SIM_US;
